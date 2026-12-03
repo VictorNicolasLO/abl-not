@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <AssemblyName>abl-not</AssemblyName>
+    <RootNamespace>AblOverlay</RootNamespace>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <ApplicationIcon>assets/app.ico</ApplicationIcon>
+    <ApplicationManifest>assets/app.manifest</ApplicationManifest>
+    <Version>0.1.0</Version>
+    <Product>abl-not</Product>
+    <Description>HDR brightness compensation for QD-OLED monitors with aggressive ABL</Description>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+  </PropertyGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="assets/app.ico" LogicalName="app.ico" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="shaders/*.fx" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="presets/*.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

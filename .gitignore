@@ -1,0 +1,13 @@
+bin/
+obj/
+publish/
+dist/
+*.user
+abl-not.json
+presets/my_monitor_*.json
+
+# android
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties

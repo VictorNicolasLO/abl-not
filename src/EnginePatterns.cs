@@ -1,0 +1,228 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Globalization;
+using System.Runtime.InteropServices;
+using System.Threading;
+
+namespace AblOverlay
+{
+    // Measurement test patterns: centred white windows of different area on black, full screen, HDR (scRGB FP16).
+    // Used to measure the display's ABL profile (window size -> peak nits), e.g. by photographing the screen.
+    // Keys (pattern window): Right/Space next, Left back, A auto sequence on/off, B black, Home restart, Esc/Q quit.
+    static unsafe partial class Engine
+    {
+        // ---------------- public surface ----------------
+        public static volatile bool PatRunning;
+        public static volatile string PatStatus = "";
+        public static volatile int PatIndex = -1;          // -1 = black
+        public static volatile int PatCount;
+        public static volatile bool PatAuto;
+        public static double PatWindowPct, PatLevelNits;
+        static volatile bool patQuit; static volatile int patCmd; // 1 next, 2 prev, 3 auto toggle, 4 black toggle, 5 restart
+        static Thread patThread;
+
+        [DllImport("kernel32.dll")] static extern bool Beep(uint freq, uint ms);
+        [DllImport("user32.dll")] static extern int ShowCursor(bool show);
+        static IntPtr phwnd; static bool patClassRegistered; static WndProcD patProc = PatWndProc;
+
+        public static List<double> ParseWindows(string s)
+        {
+            var l = new List<double>();
+            foreach (var t in (s ?? "").Split(new[] { ',', ';', ' ' }, StringSplitOptions.RemoveEmptyEntries))
+                if (double.TryParse(t.TrimEnd('%'), NumberStyles.Float, CultureInfo.InvariantCulture, out double v) && v > 0 && v <= 100) l.Add(v);
+            if (l.Count == 0) l.AddRange(new double[] { 1, 2, 5, 10, 25, 50, 75, 100 });
+            return l;
+        }
+
+        // resumeOverlay: start the normal engine again when the patterns close
+        public static void StartPatterns(Config cfg, bool resumeOverlay)
+        {
+            if (PatRunning) return;
+            patQuit = false; patCmd = 0; PatRunning = true; PatStatus = "Starting patterns...";
+            var c = cfg;
+            patThread = new Thread(() =>
+            {
+                try { RunPatterns(c); }
+                catch (Exception e) { Log.Write("Patterns error: " + e.Message); PatStatus = ""; Status = "Error: " + (e.Message.Split('\n')[0]); }
+                finally
+                {
+                    PatRunning = false; PatIndex = -1;
+                    if (resumeOverlay && !Quit) { try { Start(c); } catch { } }
+                }
+            }) { IsBackground = true, Name = "AblPatterns" };
+            patThread.Start();
+        }
+        public static void StopPatterns() { patQuit = true; var t = patThread; if (t != null && t.IsAlive) t.Join(4000); }
+        public static void PatNext() { patCmd = 1; }
+        public static void PatPrev() { patCmd = 2; }
+        public static void PatToggleAuto() { patCmd = 3; }
+        public static void PatToggleBlack() { patCmd = 4; }
+        public static void PatRestart() { patCmd = 5; }
+
+        static IntPtr PatWndProc(IntPtr h, uint m, IntPtr w, IntPtr l)
+        {
+            if (m == 0x100)   // WM_KEYDOWN
+            {
+                switch ((int)w)
+                {
+                    case 0x27: case 0x20: patCmd = 1; break;     // right, space
+                    case 0x25: patCmd = 2; break;                // left
+                    case 0x41: patCmd = 3; break;                // A
+                    case 0x42: patCmd = 4; break;                // B
+                    case 0x24: patCmd = 5; break;                // Home
+                    case 0x1B: case 0x51: patQuit = true; break; // Esc, Q
+                }
+                return IntPtr.Zero;
+            }
+            if (m == 0x10) { patQuit = true; return IntPtr.Zero; }   // WM_CLOSE
+            return Native.DefWindowProcW(h, m, w, l);
+        }
+
+        const string PatHlsl = @"
+cbuffer C : register(b0) { float4 rect; float4 p; float4 m; };
+float4 main(float4 pos : SV_Position) : SV_Target
+{
+    float2 q = pos.xy;
+    float v = (q.x >= rect.x && q.x < rect.z && q.y >= rect.y && q.y < rect.w) ? p.x : 0.0;
+    int bits = (int)p.z;
+    [unroll] for (int i = 0; i < 5; i++)
+    {
+        float x0 = m.w + i * m.z, y0 = m.x - m.y * 1.5;
+        if (q.x >= x0 && q.x < x0 + m.y && q.y >= y0 && q.y < y0 + m.y)
+        {
+            bool on = (i == 0) || (((bits >> (i - 1)) & 1) != 0);
+            v = on ? p.y : 0.0;
+        }
+    }
+    return float4(v, v, v, 1.0);
+}";
+
+        static void RunPatterns(Config cfg)
+        {
+            var rel = new List<IntPtr>(); phwnd = IntPtr.Zero; dev = ctx = IntPtr.Zero; bool cursorHidden = false;
+            try
+            {
+                Native.timeBeginPeriod(1);
+                var wins = ParseWindows(cfg.PatternWindows); PatCount = wins.Count;
+                double level = Math.Max(10, Math.Min(10000, cfg.PatternLevelNits)); PatLevelNits = level;
+                double hold = Math.Max(1, cfg.PatternHoldSec), blackT = Math.Max(0, cfg.PatternBlackSec), capAt = Math.Max(0.5, Math.Min(hold, cfg.PatternCaptureAtSec));
+
+                IntPtr adapter, out6; string dname; RECT rc; bool hdr; float maxNits;
+                if (!FindOutput(cfg.Display, out adapter, out out6, out dname, out rc, out hdr, out maxNits)) throw new Exception("Display not found: " + (string.IsNullOrEmpty(cfg.Display) ? "(primary)" : cfg.Display));
+                rel.Add(adapter); rel.Add(out6);
+                if (!hdr) throw new Exception("HDR is OFF on " + dname + " (turn it on in Windows display settings)");
+                int W = rc.R - rc.L, H = rc.B - rc.T;
+
+                Com.Ck(Native.D3D11CreateDevice(adapter, 0, IntPtr.Zero, 1, IntPtr.Zero, 0, 7, out dev, out _, out ctx), "D3D11CreateDevice");
+                rel.Add(ctx); rel.Add(dev);
+
+                IntPtr inst = Native.GetModuleHandleW(null);
+                if (!patClassRegistered) { var wc = new WNDCLASS { Proc = patProc, Inst = inst, Class = "AblPatternWnd" }; Native.RegisterClassW(ref wc); patClassRegistered = true; }
+                phwnd = Native.CreateWindowExW(0x08, "AblPatternWnd", "abl-not patterns", 0x80000000, rc.L, rc.T, W, H, IntPtr.Zero, IntPtr.Zero, inst, IntPtr.Zero);
+                Native.ShowWindow(phwnd, 5);
+                Native.SetWindowPos(phwnd, new IntPtr(-1), rc.L, rc.T, W, H, 0x40);
+                Win.SetForegroundWindow(phwnd);
+                ShowCursor(false); cursorHidden = true;
+
+                IntPtr fac2; Guid f2id = IID_Factory2;
+                int fhr = Native.CreateDXGIFactory2(0, ref f2id, out fac2);
+                if (fhr < 0 || fac2 == IntPtr.Zero) fhr = ((delegate* unmanaged[Stdcall]<IntPtr, Guid*, IntPtr*, int>)Com.S(adapter, 6))(adapter, &f2id, &fac2);
+                Com.Ck(fhr, "IDXGIFactory2"); rel.Add(fac2);
+                SCD1 sd = new SCD1 { W = (uint)W, H = (uint)H, Fmt = 10, SC = 1, Usage = 0x20, Buffers = 2, Scaling = 1, Effect = 4, Alpha = 3, Flags = 0 }; IntPtr sc1;
+                Com.Ck(((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, IntPtr, SCD1*, IntPtr, IntPtr, IntPtr*, int>)Com.S(fac2, 15))(fac2, dev, phwnd, &sd, IntPtr.Zero, IntPtr.Zero, &sc1), "CreateSwapChainForHwnd");
+                rel.Add(sc1);
+                Com.Ck(Com.QI(sc1, IID_SC3, out IntPtr sc3), "IDXGISwapChain3"); rel.Add(sc3);
+                Com.Ck(((delegate* unmanaged[Stdcall]<IntPtr, uint, int>)Com.S(sc3, 38))(sc3, 1), "SetColorSpace1(scRGB)");
+                IntPtr back; Guid tid = IID_Tex2D;
+                Com.Ck(((delegate* unmanaged[Stdcall]<IntPtr, uint, Guid*, IntPtr*, int>)Com.S(sc1, 9))(sc1, 0, &tid, &back), "GetBuffer"); rel.Add(back);
+                IntPtr rtv = MakeRtv(back); rel.Add(rtv);
+
+                IntPtr ps = MakePs(PatHlsl, "main"); rel.Add(ps);
+                string vsSrc = "struct O{float4 p:SV_Position;float2 uv:TEXCOORD;};O main(uint id:SV_VertexID){O o;o.uv=float2((id<<1)&2,id&2);o.p=float4(o.uv*float2(2,-2)+float2(-1,1),0,1);return o;}";
+                IntPtr vsBlob = Compile(vsSrc, "main", "vs_5_0"), vs;
+                Com.Ck(((delegate* unmanaged[Stdcall]<IntPtr, void*, UIntPtr, IntPtr, IntPtr*, int>)Com.S(dev, 12))(dev,
+                    (void*)((delegate* unmanaged[Stdcall]<IntPtr, IntPtr>)Com.S(vsBlob, 3))(vsBlob),
+                    ((delegate* unmanaged[Stdcall]<IntPtr, UIntPtr>)Com.S(vsBlob, 4))(vsBlob), IntPtr.Zero, &vs), "CreateVertexShader");
+                rel.Add(vs); Com.Rel(vsBlob);
+                BD bd = new BD { ByteWidth = 48, Bind = 4 }; IntPtr cbuf;
+                Com.Ck(((delegate* unmanaged[Stdcall]<IntPtr, BD*, IntPtr, IntPtr*, int>)Com.S(dev, 3))(dev, &bd, IntPtr.Zero, &cbuf), "CreateBuffer"); rel.Add(cbuf);
+                ((delegate* unmanaged[Stdcall]<IntPtr, uint, void>)Com.S(ctx, 24))(ctx, 4);
+                ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, IntPtr*, uint, void>)Com.S(ctx, 11))(ctx, vs, null, 0);
+                ((delegate* unmanaged[Stdcall]<IntPtr, uint, uint, IntPtr*, void>)Com.S(ctx, 16))(ctx, 0, 1, &cbuf);
+                ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, IntPtr*, uint, void>)Com.S(ctx, 9))(ctx, ps, null, 0);
+                VP vp = new VP { W = W, H = H, Max = 1 };
+                ((delegate* unmanaged[Stdcall]<IntPtr, uint, VP*, void>)Com.S(ctx, 44))(ctx, 1, &vp);
+
+                float mk = (float)(50.0 / 80.0), lv = (float)(level / 80.0);
+                float msz = (float)Math.Max(16, Math.Round(H / 45.0)), mgap = msz * 1.33f, mx0 = msz * 0.5f;
+                if (cfg.PhoneServer) StartPhoneServer(cfg, wins);
+                Log.Write("Patterns on " + dname + " " + W + "x" + H + ": " + string.Join(",", wins) + " % at " + level.ToString("0") + " nits.");
+
+                var sw = Stopwatch.StartNew();
+                int idx = 0; bool black = false, auto = false; double phaseStart = 0; bool capBeeped = false;
+                PatAuto = false; PatIndex = 0;
+                Action<int> setIdx = i => { idx = Math.Max(0, Math.Min(wins.Count - 1, i)); black = false; capBeeped = false; phaseStart = sw.Elapsed.TotalSeconds; };
+                setIdx(0);
+                while (!patQuit && !Quit)
+                {
+                    while (Native.PeekMessageW(out MSG msg, IntPtr.Zero, 0, 0, 1)) { Native.TranslateMessage(ref msg); Native.DispatchMessageW(ref msg); }
+                    int cmd = patCmd; patCmd = 0;
+                    double now = sw.Elapsed.TotalSeconds;
+                    if (cmd == 1) { setIdx(idx + 1); auto = false; }
+                    else if (cmd == 2) { setIdx(idx - 1); auto = false; }
+                    else if (cmd == 4) { black = !black; auto = false; }
+                    else if (cmd == 5) { setIdx(0); auto = false; }
+                    else if (cmd == 6) { black = true; auto = false; }
+                    else if (cmd >= 100) { setIdx(cmd - 100); auto = false; }
+                    else if (cmd == 3)
+                    {
+                        auto = !auto;
+                        if (auto) { idx = 0; black = true; phaseStart = now; capBeeped = false; ThreadPool.QueueUserWorkItem(_ => Beep(600, 150)); }
+                    }
+                    if (auto)
+                    {   // timeline: black (blackT) -> window (hold) -> black ...
+                        double el = now - phaseStart;
+                        if (black && el >= blackT) { black = false; phaseStart = now; capBeeped = false; ThreadPool.QueueUserWorkItem(_ => Beep(500, 60)); }
+                        else if (!black)
+                        {
+                            if (!capBeeped && el >= capAt) { capBeeped = true; ThreadPool.QueueUserWorkItem(_ => Beep(1200, 150)); }
+                            if (el >= hold)
+                            {
+                                if (idx + 1 >= wins.Count) { auto = false; black = true; ThreadPool.QueueUserWorkItem(_ => Beep(400, 400)); }
+                                else { idx++; black = true; phaseStart = now; capBeeped = false; }
+                            }
+                        }
+                    }
+                    PatAuto = auto; PatIndex = black ? -1 : idx; PatWindowPct = wins[idx];
+
+                    double f = wins[idx] / 100.0, s = Math.Sqrt(f);
+                    float rw = (float)Math.Round(W * s), rh = (float)Math.Round(H * s);
+                    float x0 = (float)Math.Floor((W - rw) / 2), y0 = (float)Math.Floor((H - rh) / 2);
+                    float* cb = stackalloc float[12];
+                    cb[0] = black ? 0 : x0; cb[1] = black ? 0 : y0; cb[2] = black ? 0 : x0 + rw; cb[3] = black ? 0 : y0 + rh;
+                    cb[4] = lv; cb[5] = mk; cb[6] = black ? 15 : (idx & 15); cb[7] = 0;
+                    cb[8] = H; cb[9] = msz; cb[10] = mgap; cb[11] = mx0;
+                    ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, uint, void*, void*, uint, uint, void>)Com.S(ctx, 48))(ctx, cbuf, 0, null, cb, 0, 0);
+                    IntPtr r = rtv;
+                    ((delegate* unmanaged[Stdcall]<IntPtr, uint, IntPtr*, IntPtr, void>)Com.S(ctx, 33))(ctx, 1, &r, IntPtr.Zero);
+                    ((delegate* unmanaged[Stdcall]<IntPtr, uint, uint, void>)Com.S(ctx, 13))(ctx, 3, 0);
+                    int ph = ((delegate* unmanaged[Stdcall]<IntPtr, uint, uint, int>)Com.S(sc1, 8))(sc1, 1, 0);
+                    if (ph < 0 && ph != 0x087A0001) { Log.Write("Present 0x" + ph.ToString("X8")); Thread.Sleep(50); }
+
+                    PatStatus = (black ? "Black" : "Window " + wins[idx].ToString("0.##") + "% (" + (idx + 1) + "/" + wins.Count + ")") + (auto ? " - auto" : " - manual") + " | " + level.ToString("0") + " nits" + (PhoneUrl.Length > 0 ? " | phone: " + PhoneUrl : "");
+                    Status = "Patterns: " + PatStatus + "  (Right/Space next, Left back, A auto, B black, Esc quit)";
+                    Thread.Sleep(2);
+                }
+            }
+            finally
+            {
+                StopPhoneServer();
+                if (cursorHidden) ShowCursor(true);
+                for (int i = rel.Count - 1; i >= 0; i--) { try { Com.Rel(rel[i]); } catch { } }
+                if (phwnd != IntPtr.Zero) { Win.DestroyWindow(phwnd); phwnd = IntPtr.Zero; }
+                dev = ctx = IntPtr.Zero; PatStatus = ""; if (!Quit && !Status.StartsWith("Error")) Status = "Stopped";
+            }
+        }
+    }
+}

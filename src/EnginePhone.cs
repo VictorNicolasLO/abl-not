@@ -1,0 +1,148 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Net;
+using System.Net.NetworkInformation;
+using System.Net.Sockets;
+using System.Text;
+using System.Threading;
+
+namespace AblOverlay
+{
+    // Small HTTP server for the phone camera app: the phone steps through the test patterns and uploads RAW photos.
+    // Runs only while the pattern window is open. Plain TCP (no HttpListener) so no admin rights / URL reservation are needed.
+    static partial class Engine
+    {
+        static TcpListener phoneSrv; static Thread phoneThread; static volatile bool phoneStop;
+        public static volatile string PhoneUrl = "";
+        public static volatile string CaptureDir = "";
+        public static volatile int PhoneFiles;
+        static List<double> patWins = new List<double>();
+
+        public static List<string> LocalAddresses()
+        {
+            var l = new List<string>(); var pref = new List<string>();
+            try
+            {
+                foreach (var ni in NetworkInterface.GetAllNetworkInterfaces())
+                {
+                    if (ni.OperationalStatus != OperationalStatus.Up || ni.NetworkInterfaceType == NetworkInterfaceType.Loopback) continue;
+                    foreach (var ua in ni.GetIPProperties().UnicastAddresses)
+                    {
+                        if (ua.Address.AddressFamily != AddressFamily.InterNetwork) continue;
+                        string s = ua.Address.ToString();
+                        if (s.StartsWith("169.254.")) continue;
+                        (s.StartsWith("192.168.") || s.StartsWith("10.") || s.StartsWith("172.") ? pref : l).Add(s);
+                    }
+                }
+            }
+            catch { }
+            pref.AddRange(l); return pref;
+        }
+
+        static void StartPhoneServer(Config cfg, List<double> wins)
+        {
+            StopPhoneServer();
+            patWins = wins; PhoneFiles = 0; phoneStop = false;
+            string root = Path.Combine(Path.GetDirectoryName(Paths.ConfigPath) ?? Paths.Base, "captures");
+            CaptureDir = Path.Combine(root, DateTime.Now.ToString("yyyyMMdd-HHmmss"));
+            int port = cfg.PhonePort;
+            try
+            {
+                Directory.CreateDirectory(CaptureDir);
+                phoneSrv = new TcpListener(IPAddress.Any, port); phoneSrv.Start();
+            }
+            catch (Exception e) { Log.Write("Phone server could not start on port " + port + ": " + e.Message); PhoneUrl = ""; phoneSrv = null; return; }
+            var addrs = LocalAddresses();
+            PhoneUrl = addrs.Count > 0 ? "http://" + addrs[0] + ":" + port : "port " + port;
+            Log.Write("Phone server listening: " + PhoneUrl + (addrs.Count > 1 ? " (other addresses: " + string.Join(", ", addrs.GetRange(1, addrs.Count - 1)) + ")" : "") + "; photos go to " + CaptureDir);
+            var srv = phoneSrv;
+            phoneThread = new Thread(() =>
+            {
+                while (!phoneStop)
+                {
+                    TcpClient c;
+                    try { c = srv.AcceptTcpClient(); } catch { break; }
+                    ThreadPool.QueueUserWorkItem(_ => { try { HandlePhone(c); } catch (Exception e) { Log.Write("Phone request: " + e.Message); } finally { try { c.Close(); } catch { } } });
+                }
+            }) { IsBackground = true, Name = "AblPhoneServer" };
+            phoneThread.Start();
+        }
+
+        static void StopPhoneServer()
+        {
+            phoneStop = true;
+            try { if (phoneSrv != null) phoneSrv.Stop(); } catch { }
+            phoneSrv = null; PhoneUrl = "";
+        }
+
+        static string StateJson()
+        {
+            var sb = new StringBuilder();
+            sb.Append("{\"ok\":true,\"running\":").Append(PatRunning ? "true" : "false");
+            sb.Append(",\"index\":").Append(PatIndex).Append(",\"count\":").Append(patWins.Count);
+            sb.Append(",\"level\":").Append(PatLevelNits.ToString(CultureInfo.InvariantCulture));
+            sb.Append(",\"auto\":").Append(PatAuto ? "true" : "false").Append(",\"windows\":[");
+            for (int i = 0; i < patWins.Count; i++) { if (i > 0) sb.Append(','); sb.Append(patWins[i].ToString(CultureInfo.InvariantCulture)); }
+            sb.Append("],\"files\":").Append(PhoneFiles).Append('}');
+            return sb.ToString();
+        }
+
+        static void HandlePhone(TcpClient c)
+        {
+            c.ReceiveTimeout = 30000; c.SendTimeout = 30000;
+            var ns = c.GetStream();
+            // header block
+            var hb = new List<byte>(); int b3 = 0; int prev = 0;
+            while (hb.Count < 16384)
+            {
+                int ch = ns.ReadByte(); if (ch < 0) return; hb.Add((byte)ch);
+                if (ch == '\n' && prev == '\r' && hb.Count >= 4 && hb[hb.Count - 3] == '\n') break;
+                prev = ch; b3++;
+            }
+            string[] lines = Encoding.ASCII.GetString(hb.ToArray()).Split(new[] { "\r\n" }, StringSplitOptions.None);
+            string[] rl = lines[0].Split(' ');
+            if (rl.Length < 2) return;
+            string method = rl[0], target = rl[1], path = target, query = "";
+            int qi = target.IndexOf('?'); if (qi >= 0) { path = target.Substring(0, qi); query = target.Substring(qi + 1); }
+            var hdr = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            for (int i = 1; i < lines.Length; i++) { int k = lines[i].IndexOf(':'); if (k > 0) hdr[lines[i].Substring(0, k).Trim()] = lines[i].Substring(k + 1).Trim(); }
+            long len = hdr.TryGetValue("Content-Length", out string cl) && long.TryParse(cl, out long lv) ? lv : 0;
+            var q = new Dictionary<string, string>();
+            foreach (var kv in query.Split('&')) { int e = kv.IndexOf('='); if (e > 0) q[kv.Substring(0, e)] = Uri.UnescapeDataString(kv.Substring(e + 1)); }
+
+            string body = "{\"ok\":false,\"error\":\"not found\"}"; int code = 404;
+            if (path == "/state") { body = StateJson(); code = 200; }
+            else if (path == "/cmd")
+            {
+                string cmd; q.TryGetValue("c", out cmd); cmd = cmd ?? "";
+                if (cmd == "next") PatNext(); else if (cmd == "prev") PatPrev(); else if (cmd == "restart") PatRestart();
+                else if (cmd == "black") patCmd = 6;
+                else if (cmd == "goto" && q.TryGetValue("i", out string si) && int.TryParse(si, out int gi)) patCmd = 100 + Math.Max(0, Math.Min(patWins.Count - 1, gi));
+                else { body = "{\"ok\":false,\"error\":\"bad command\"}"; code = 400; }
+                if (code != 400) { Thread.Sleep(30); body = StateJson(); code = 200; }
+            }
+            else if (path == "/photo" && method == "POST")
+            {
+                string name = hdr.TryGetValue("X-Name", out string xn) ? xn : "photo.dng";
+                foreach (char ch in Path.GetInvalidFileNameChars()) name = name.Replace(ch, '_');
+                string fp = Path.Combine(CaptureDir, name);
+                long left = Math.Min(len, 400L * 1024 * 1024); var buf = new byte[65536];
+                using (var fs = File.Create(fp))
+                    while (left > 0) { int n = ns.Read(buf, 0, (int)Math.Min(buf.Length, left)); if (n <= 0) break; fs.Write(buf, 0, n); left -= n; }
+                var meta = new StringBuilder("{");
+                bool first = true;
+                foreach (var kv in hdr) if (kv.Key.StartsWith("X-", StringComparison.OrdinalIgnoreCase)) { if (!first) meta.Append(','); first = false; meta.Append('"').Append(kv.Key.Substring(2).Replace("\"", "")).Append("\":\"").Append(kv.Value.Replace("\\", "").Replace("\"", "")).Append('"'); }
+                meta.Append('}');
+                File.WriteAllText(Path.ChangeExtension(fp, ".json"), meta.ToString());
+                PhoneFiles++; Log.Write("Phone photo saved: " + name + " (" + (len / 1024) + " KB)");
+                body = StateJson(); code = 200;
+            }
+            else if (path == "/") { body = "{\"ok\":true,\"app\":\"abl-not\"}"; code = 200; }
+            byte[] bb = Encoding.UTF8.GetBytes(body);
+            string head = "HTTP/1.1 " + code + (code == 200 ? " OK" : " Error") + "\r\nContent-Type: application/json\r\nContent-Length: " + bb.Length + "\r\nConnection: close\r\n\r\n";
+            byte[] hh = Encoding.ASCII.GetBytes(head); ns.Write(hh, 0, hh.Length); ns.Write(bb, 0, bb.Length); ns.Flush();
+        }
+    }
+}

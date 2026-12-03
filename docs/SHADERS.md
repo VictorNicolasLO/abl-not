@@ -1,0 +1,29 @@
+# Shaders
+
+All shaders share the same monitor-profile model and the same controls; they differ in the tone curve.
+
+**How the lift is computed.** The measured scene brightness picks how many nits the panel can sustain (`curve_like`, `c`) from the profile. The gain is `g = D / c` where `D` is the display peak. Pixels are then remapped so that the panel's reduced capability is spread over the range instead of being cut at the top.
+
+| File | Curve |
+|---|---|
+| `ABL_DTM_All.fx` | everything below in one shader (pick with *Tone curve*) |
+| `ABL_DTM_Classic.fx` | the all-in-one shader with the original 5-point profile (2/10/25/50/100%) and the original smoothing (0.25 s attack, 1.5 s release) |
+| `ABL_DTM_Hybrid.fx` | hybrid "linear + curve": while ABL limits, the frame's brightest pixel decides how much of the lift is a plain linear gain; the ColorControl curve only handles the rest. Every tone curve is selectable; own params under *Hybrid* (linear share, peak margin, shoulder start, peak release). 8-point profile, instant by default |
+| `ABL_DTM_HybridClassic.fx` | the same hybrid logic on the Classic base (5-point profile, 0.25 s / 1.5 s smoothing, 0.7 s peak release) |
+| `ABL_DTM.fx` | ColorControl LUT curve (Reinhard-shaped): `L_d = L·(maxIn + L/(maxOut/c)²) / (maxIn + L)` |
+| `ABL_DTM_SoftClip.fx` | p-norm soft clip; hardness `p` |
+| `ABL_DTM_EETF.fx` | BT.2390 EETF Hermite shoulder in PQ |
+| `ABL_DTM_Adaptive.fx` | gain that fades out toward the peak |
+| `ABL_DTM_PQExposure.fx` | exposure in PQ with a normalised clip so input peak = output peak |
+| `ABL_DTM_LogPower.fx` | log/power lift |
+| `ABL_DTM_Filmic.fx` | Hable filmic shoulder |
+| `ABL_DTM_Histogram.fx` | LG-style histogram DTM: 32 PQ bins, clip-limited equalisation (CLAHE-like), temporal smoothing |
+
+## Shared controls
+
+* **Monitor**: display peak and the 8 profile points. *Profile interpolation*: smooth/extended (default) or linear/clamped.
+* **Compensation**: strength, black protection, output cap, extra contrast + pivot.
+* **Color application**: per channel, luminance only (keeps hue), hybrid, manual blend; *Hue-preserving peak clip*.
+* **Window estimation**: mean brightness (stable), area above thresholds, both, equivalent window; *Estimate on output (feedback)* models that the panel reacts to the brightness actually shown.
+* **Temporal**: attack/release time. **0 s = instant** (default).
+* **Debug**: bars showing measured brightness, window %, curve_like, and a plot of the curve.

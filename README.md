@@ -1,0 +1,109 @@
+<p align="center"><img src="assets/icon.png" width="96" alt="abl-not icon"></p>
+
+# abl-not
+
+**HDR brightness compensation for OLED monitors with aggressive ABL.** *abl-not: because the panel should not dim your picture.*
+
+QD-OLED monitors can hit ~1000 nits on a small highlight, but the panel dims hard as soon as a scene gets bright (about 250 nits for a full-screen white). Most monitors do nothing about it, so bright scenes look flat and dim next to small highlights. LG TVs fight this with *Dynamic Tone Mapping* (DTM). This project does something similar on the PC side:
+
+1. measures how bright the scene is (like the monitor's ABL does),
+2. looks up how much brightness the panel can actually sustain for that scene, from a **profile of your monitor**,
+3. re-maps the image so the contrast you lose to ABL is lifted back, instead of everything being squashed by the panel.
+
+It ships as
+
+* **abl-not** – a small Windows app that applies the effect to the *whole HDR desktop* (games included, no injection, so it works with anti-cheat titles) and
+* **ReShade shaders** (`shaders/ABL_DTM*.fx`) – the same effect for ReShade, if you prefer to run it inside a game.
+
+> **Status: early / experimental.** Made by one person on one monitor (Alienware AW3225QF). It is a research tool, not a polished product. Feedback, measurements for other monitors and bug reports are exactly what this release is for.
+
+## Features
+
+* **Two modes**: *Shader overlay* (best quality, all curves) or *LUT only* (fastest: no overlay window, no per-pixel pass)
+* GUI with tray icon (minimize to tray like Steam, start with Windows, start minimized)
+* **Monitor profiles**: Alienware AW3225QF built in, **Custom** mode for any monitor, drop-in JSON presets
+* 8-point ABL model (1 / 2 / 5 / 10 / 25 / 50 / 75 / 100 % white window) with smooth, non-clamped interpolation
+* Instant response by default (0 s attack/release); optional smoothing
+* 9 shaders: your choice of tone curve, plus an LG-like histogram DTM (see [docs/SHADERS.md](docs/SHADERS.md))
+* Every shader parameter editable live from the app
+* HDR only: waits while Windows HDR is off. VSync or tearing/VRR (G-Sync) presentation, low-latency settings
+* Debug bars + curve plot to see what the shader measures and does
+
+## Modes
+
+| | Shader overlay | LUT only |
+|---|---|---|
+| How | captures the HDR desktop and re-draws it through the shader in a click-through window | measures brightness on the GPU, sends the curve to the display's gamma ramp |
+| Cost | one full-screen pass per frame + present | one tiny 64x64 pass, a 16 KB async readback and a ramp update (rate-limited) |
+| Quality | all 9 curves, hue handling, histogram DTM | the ColorControl curve only, applied per channel by the driver (no hue protection) |
+| Cursor / taskbar | processed (except the hardware cursor) | **everything** is affected, including the cursor and the taskbar |
+| Overlay window / anti-cheat | needs borderless; one more window | no overlay window. It measures what Windows composes, so borderless / fullscreen-optimized games work; true exclusive fullscreen may not be measurable |
+| Needs | nothing special | a driver that honours the gamma ramp in HDR (NVIDIA does for the ColorControl approach) |
+
+In LUT mode the display's ramp is restored to identity when you stop, switch mode or exit. If the app is killed and the image looks off, start it in LUT mode and press Stop once. LUT mode measures the signal *before* the ramp, so there is no feedback.
+
+LUT mode also has the optional **hybrid (linear + curve)** lift (Parameters > *Hybrid*, off by default: set *Linear share* above 0). It uses the brightest channel of the frame to decide how much of the lift is a plain linear gain; the ColorControl curve handles the rest. Because the ramp is the same for R, G and B, it works per channel.
+
+LUT mode can also use the **Classic 5-point profile** (2/10/25/50/100 %): Parameters > *ABL profile*. For the Classic feel, also set attack 0.25 s and release 1.5 s.
+
+## Requirements
+
+* Windows 10 2004+ / Windows 11, **HDR turned on** for the monitor (Settings > Display > HDR)
+* A DirectX 11 GPU (the shader cost is small: ~4 passes at 4K)
+* Play in **borderless / windowed** mode. The overlay cannot sit on top of *exclusive* fullscreen.
+
+## Install
+
+Download the latest zip from [Releases](../../releases), unzip anywhere and run `abl-not.exe`. Settings are saved next to the exe (`abl-not.json`).
+
+* `abl-not-win-x64.zip` – self-contained, nothing to install
+* `abl-not-win-x64-small-needs-dotnet8.zip` – small, needs the [.NET 8 runtime](https://dotnet.microsoft.com/download/dotnet/8.0)
+
+Windows SmartScreen may warn about an unsigned exe; the full source is here and CI builds the release.
+
+## Quick start
+
+1. Turn HDR on in Windows.
+2. Run `abl-not.exe`, pick your **Monitor profile** (or **Custom** and type your own measured peaks).
+3. Leave the shader on *All-in-one* and press **Start overlay**. Use **Debug bars** to see the measured brightness.
+4. Hotkeys: `Ctrl+Alt+F10` overlay on/off, `Ctrl+Alt+F11` debug bars. The window can be minimized to the tray.
+
+### Using another monitor
+
+You need the panel's peak brightness for a white window on black at 1, 2, 5, 10, 25, 50, 75 and 100 % of the screen, in the HDR mode you use. Rtings/TFTCentral/Monitors Unboxed-style reviews often publish these; otherwise measure with a colorimeter (see [docs/MEASURING.md](docs/MEASURING.md)). Choose **Custom**, type the numbers, and use **Save as preset...** to write a JSON file you can share (see [presets/README.md](presets/README.md)).
+
+## Building
+
+```
+build.bat          # needs the .NET 8 SDK; output in dist\abl-not
+```
+or just push a tag `vX.Y.Z`: the GitHub Action builds and attaches the zips to a release.
+
+## ReShade
+
+Copy `shaders/ABL_DTM_All.fx` (or any `ABL_DTM*.fx`) into `reshade-shaders/Shaders`, enable HDR in the game and the monitor profile appears under *Monitor*. Works with ReShade's HDR (scRGB or PQ) back buffers.
+
+## How it works (short)
+
+*Capture* the HDR desktop (DXGI Desktop Duplication, FP16 scRGB) → *measure* mean/peak brightness with a small downsample chain → *model* the ABL: window-size → sustainable peak (monotone cubic through your profile, in log space) → *tone-map* so the display peak is reached with the contrast the panel can really show → draw in a click-through, topmost, flip-model window that is excluded from capture (so it never sees itself). More in [docs/SHADERS.md](docs/SHADERS.md).
+
+## Limitations / honest notes
+
+* The ABL model is a **white-window approximation**. Real ABL also depends on colour, background level and time; expect the compensation to be imperfect on some content. Tuning knobs: *ABL aggressiveness*, *Estimate on output (feedback)*, power weights.
+* Not tested on other monitors yet, nor on AMD/Intel GPUs. Hybrid-GPU laptops must run on the GPU that drives the display.
+* Desktop capture can't see DRM-protected video. It does not inject into games, but any anti-cheat policy is the vendor's call: **use at your own risk**.
+* HDR video with hue shifts: use *Color application = Luminance only* (the overlay default) and keep *Hue-preserving peak clip* on.
+
+## Similar projects (so you can compare)
+
+I found no tool that does *ABL-aware dynamic tone mapping* on the PC side. Related work solves neighbouring problems:
+
+* [Lilium HDR shaders](https://github.com/EndlesslyFlowering/ReShade_HDR_shaders) and [RenoDX](https://github.com/clshortfuse/renodx) – ReShade shaders for analysing HDR, post-processing it and inverse tone mapping
+* [PumboAutoHDR](https://github.com/Filoppi/PumboAutoHDR) – SDR→HDR ReShade shader
+* [ShaderGlass](https://github.com/mausimus/ShaderGlass) – the overlay-a-shader-on-the-desktop idea this app's capture approach follows
+* [DWM_LUT](https://github.com/ledoge/dwm_lut) – 3D LUTs on the Windows desktop (static, no scene analysis)
+* MSI's *EOTF Boost* firmware mode – a manufacturer-side approach that raises brightness at the same APL on some MSI QD-OLEDs
+
+## License
+
+MIT, see [LICENSE](LICENSE).

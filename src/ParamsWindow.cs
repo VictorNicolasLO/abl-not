@@ -1,0 +1,199 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+
+namespace AblOverlay
+{
+    // Scrollable window with one control per shader uniform (built from the .fx annotations).
+    static unsafe class ParamsWindow
+    {
+        public static IntPtr Handle;
+        static WndProcD proc = WndProc;
+        static bool registered;
+        static Config cfg;
+        static List<Uni> unis;
+        static readonly Dictionary<IntPtr, Uni> sliders = new Dictionary<IntPtr, Uni>(), combos = new Dictionary<IntPtr, Uni>(), checks = new Dictionary<IntPtr, Uni>();
+        static readonly Dictionary<IntPtr, IntPtr> labels = new Dictionary<IntPtr, IntPtr>();
+        static int contentH, pos;
+        const int ID_RESET = 9000, RANGE = 10000;
+
+        static double Cur(Uni u) { return cfg.Params.TryGetValue(u.Name, out double v) ? v : u.Def; }
+        static bool Skip(Uni u)
+        {
+            if (u.Name == "Debug" || u.Name == "frametime") return true;
+            if (u.Name.Length >= 2 && u.Name[0] == 'P' && char.IsDigit(u.Name[1])) return true;    // monitor profile lives in the main window
+            return false;
+        }
+
+        public static void Close() { if (Handle != IntPtr.Zero) Win.DestroyWindow(Handle); }
+
+        public static void Open(IntPtr owner, Config c)
+        {
+            if (Handle != IntPtr.Zero) { Native.ShowWindow(Handle, 9); Win.SetForegroundWindow(Handle); return; }
+            cfg = c;
+            unis = new List<Uni>();
+            if (c.Mode == 1) unis = LutModel.Uniforms();
+            else
+            {
+                try { Fx.Transpile(File.ReadAllText(Paths.ShaderPath(c.Shader)), unis, new List<Tex>(), new List<PassInfo>()); }
+                catch (Exception e) { Win.MessageBoxW(owner, "Could not read the shader:\n" + e.Message, "abl-not", 0x10); return; }
+            }
+
+            IntPtr inst = Native.GetModuleHandleW(null);
+            if (!registered)
+            {
+                var wc = new WNDCLASS { Proc = proc, Inst = inst, Class = "AblOverlayParams", Icon = Gui.IconBig, Cursor = Win.LoadCursorW(IntPtr.Zero, (IntPtr)32512), Brush = (IntPtr)16 };
+                Native.RegisterClassW(ref wc); registered = true;
+            }
+            const uint style = 0x00CF0000 | 0x00200000 | 0x02000000;   // overlapped window, vertical scroll, clip children
+            RECT r = new RECT { L = 0, T = 0, R = Gui.S(540), B = Gui.S(640) };
+            Win.AdjustWindowRectEx(ref r, style, false, 0);
+            Handle = Native.CreateWindowExW(0, "AblOverlayParams", (c.Mode == 1 ? "LUT mode parameters" : "Shader parameters - " + Paths.FriendlyName(c.Shader)), style, unchecked((int)0x80000000), unchecked((int)0x80000000), r.R - r.L, r.B - r.T, owner, IntPtr.Zero, inst, IntPtr.Zero);
+            Win.SendMessageW(Handle, 0x80, (IntPtr)1, Gui.IconBig); Win.SendMessageW(Handle, 0x80, IntPtr.Zero, Gui.IconSmall);
+            Build();
+            Native.ShowWindow(Handle, 5);
+        }
+
+        static void Build()
+        {
+            sliders.Clear(); combos.Clear(); checks.Clear(); labels.Clear();
+            IntPtr hw = Handle; int y = 10;
+            Gui.Make(hw, "BUTTON", "Reset all to defaults", 0x10000, 0, 12, y, 170, 28, ID_RESET);
+            Gui.Make(hw, "STATIC", "Changes apply live. 0 s = instant response.", 0, 0, 192, y + 6, 330, 20, 0);
+            y += 40;
+
+            var cats = new List<string>(); foreach (var u in unis) if (!Skip(u) && !cats.Contains(u.Category)) cats.Add(u.Category);
+            foreach (var cat in cats)
+            {
+                IntPtr hd = Gui.Make(hw, "STATIC", cat.Length > 0 ? cat : "General", 0, 0, 12, y, 500, 20, 0);
+                Win.SendMessageW(hd, 0x30, Gui.FontBold, (IntPtr)1);
+                y += 24;
+                foreach (var u in unis)
+                {
+                    if (Skip(u) || u.Category != cat) continue;
+                    double cur = Cur(u);
+                    if (u.Type == "bool")
+                    {
+                        IntPtr cb = Gui.Make(hw, "BUTTON", u.Label, 0x3 | 0x10000, 0, 20, y, 490, 22, 0);
+                        Win.SendMessageW(cb, 0xF1, cur > 0.5 ? (IntPtr)1 : IntPtr.Zero, IntPtr.Zero);
+                        checks[cb] = u; y += 26;
+                    }
+                    else if (u.Items != null && u.Items.Length > 0)
+                    {
+                        Gui.Make(hw, "STATIC", u.Label, 0, 0, 20, y, 490, 18, 0); y += 20;
+                        IntPtr cb = Gui.Make(hw, "COMBOBOX", "", 0x3 | 0x200000 | 0x10000, 0, 20, y, 440, 220, 0);
+                        foreach (var it in u.Items) Win.SendMessageW(cb, 0x143, IntPtr.Zero, it);
+                        Win.SendMessageW(cb, 0x14E, (IntPtr)(int)Math.Max(0, Math.Min(u.Items.Length - 1, Math.Round(cur))), IntPtr.Zero);
+                        combos[cb] = u; y += 32;
+                    }
+                    else
+                    {
+                        double mn = u.HasRange ? u.Min : 0, mx = u.HasRange ? u.Max : Math.Max(1, Math.Abs(u.Def) * 4);
+                        IntPtr lb = Gui.Make(hw, "STATIC", "", 0, 0, 20, y, 490, 18, 0); y += 20;
+                        IntPtr tb = Gui.Make(hw, "msctls_trackbar32", "", 0x10 | 0x10000, 0, 14, y, 470, 28, 0);
+                        Win.SendMessageW(tb, 0x406, (IntPtr)1, (IntPtr)(RANGE << 16));          // TBM_SETRANGE (0..RANGE)
+                        double t = mx > mn ? (cur - mn) / (mx - mn) : 0;
+                        Win.SendMessageW(tb, 0x405, (IntPtr)1, (IntPtr)(int)Math.Round(Math.Max(0, Math.Min(1, t)) * RANGE));
+                        Win.SendMessageW(tb, 0x415, IntPtr.Zero, (IntPtr)(RANGE / 20));        // page size
+                        sliders[tb] = u; labels[tb] = lb;
+                        Win.SetWindowTextW(lb, u.Label + ":  " + Fmt(cur));
+                        y += 32;
+                    }
+                }
+                y += 8;
+            }
+            contentH = Gui.S(y + 10);
+            UpdateScroll();
+        }
+
+        static string Fmt(double v) { return v.ToString("0.###", CultureInfo.InvariantCulture); }
+
+        static double SliderValue(IntPtr tb, Uni u)
+        {
+            int p = (int)Win.SendMessageW(tb, 0x400, IntPtr.Zero, IntPtr.Zero);
+            double mn = u.HasRange ? u.Min : 0, mx = u.HasRange ? u.Max : Math.Max(1, Math.Abs(u.Def) * 4);
+            double v = mn + (double)p / RANGE * (mx - mn);
+            return u.Type == "int" ? Math.Round(v) : v;
+        }
+
+        static void Set(Uni u, double v) { cfg.Params[u.Name] = v; Engine.SetParam(u.Name, v); Gui.MarkDirty(); }
+
+        // ---------------- scrolling ----------------
+        static void UpdateScroll()
+        {
+            Win.GetClientRect(Handle, out RECT rc);
+            var si = new SCROLLINFO { Size = (uint)sizeof(SCROLLINFO), Mask = 0x17, Min = 0, Max = contentH, Page = (uint)(rc.B - rc.T), Pos = pos };
+            Win.SetScrollInfo(Handle, 1, ref si, true);
+        }
+        static void ScrollTo(int np)
+        {
+            Win.GetClientRect(Handle, out RECT rc);
+            int max = Math.Max(0, contentH - (rc.B - rc.T));
+            np = Math.Max(0, Math.Min(max, np));
+            if (np == pos) return;
+            Win.ScrollWindowEx(Handle, 0, pos - np, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, 1 | 2 | 4);
+            pos = np; UpdateScroll();
+        }
+
+        static IntPtr WndProc(IntPtr h, uint m, IntPtr w, IntPtr l)
+        {
+            try
+            {
+                switch (m)
+                {
+                    case 0x114:   // WM_HSCROLL from a trackbar
+                        if (sliders.TryGetValue(l, out Uni su))
+                        {
+                            double v = SliderValue(l, su); Set(su, v);
+                            Win.SetWindowTextW(labels[l], su.Label + ":  " + Fmt(v));
+                        }
+                        return IntPtr.Zero;
+                    case 0x111:   // WM_COMMAND
+                        {
+                            int id = (int)((long)w & 0xFFFF), code = (int)(((long)w >> 16) & 0xFFFF);
+                            if (id == ID_RESET && code == 0) { ResetAll(); return IntPtr.Zero; }
+                            if (combos.TryGetValue(l, out Uni cu) && code == 1)
+                                Set(cu, (int)Win.SendMessageW(l, 0x147, IntPtr.Zero, IntPtr.Zero));
+                            else if (checks.TryGetValue(l, out Uni ku) && code == 0)
+                                Set(ku, (int)Win.SendMessageW(l, 0xF0, IntPtr.Zero, IntPtr.Zero) == 1 ? 1 : 0);
+                            return IntPtr.Zero;
+                        }
+                    case 0x115:   // WM_VSCROLL
+                        {
+                            Win.GetClientRect(h, out RECT rc); int page = rc.B - rc.T, line = Gui.S(30);
+                            int code = (int)((long)w & 0xFFFF), np = pos;
+                            if (code == 0) np -= line; else if (code == 1) np += line; else if (code == 2) np -= page; else if (code == 3) np += page;
+                            else if (code == 5 || code == 4) { var si = new SCROLLINFO { Size = (uint)sizeof(SCROLLINFO), Mask = 0x10 }; Win.GetScrollInfo(h, 1, ref si); np = si.TrackPos; }
+                            ScrollTo(np); return IntPtr.Zero;
+                        }
+                    case 0x20A:   // WM_MOUSEWHEEL
+                        { int delta = (short)(((long)w >> 16) & 0xFFFF); ScrollTo(pos - delta / 120 * Gui.S(60)); return IntPtr.Zero; }
+                    case 0x5:     // WM_SIZE
+                        if (contentH > 0) { UpdateScroll(); ScrollTo(pos); }
+                        return IntPtr.Zero;
+                    case 0x2:     // WM_DESTROY
+                        Handle = IntPtr.Zero; pos = 0; return IntPtr.Zero;
+                }
+            }
+            catch (Exception e) { Log.Write("Parameter window error: " + e.Message); }
+            return Native.DefWindowProcW(h, m, w, l);
+        }
+
+        static void ResetAll()
+        {
+            foreach (var u in unis)
+            {
+                if (u.Name == "Debug" || u.Name == "frametime") continue;
+                if (u.Name.Length >= 2 && u.Name[0] == 'P' && char.IsDigit(u.Name[1])) continue;   // keep the monitor profile
+                cfg.Params.Remove(u.Name); Engine.SetParam(u.Name, u.Def);
+            }
+            if (cfg.Params.ContainsKey("ColorMode") == false) { cfg.Params["ColorMode"] = 1; Engine.SetParam("ColorMode", 1); }
+            Gui.MarkDirty();
+            // rebuild: destroy and reopen
+            IntPtr owner = Win.FindWindowW("AblOverlayGui", null);
+            Win.DestroyWindow(Handle);
+            Open(owner, cfg);
+        }
+    }
+}

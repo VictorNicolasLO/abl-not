@@ -1,0 +1,203 @@
+package io.github.ablnot.camera
+
+import android.Manifest
+import android.app.Activity
+import android.content.pm.PackageManager
+import android.graphics.SurfaceTexture
+import android.os.Build
+import android.os.Bundle
+import android.text.InputType
+import android.view.Gravity
+import android.view.TextureView
+import android.view.View
+import android.view.ViewGroup
+import android.view.WindowManager
+import android.widget.Button
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.TextView
+import java.util.Locale
+import kotlin.math.roundToLong
+
+/**
+ * abl-not camera: photographs the abl-not test patterns (RAW, manual exposure) and sends the files to the PC.
+ * 1. On the PC: abl-not > Patterns... (the status line shows the address).
+ * 2. Here: enter the address, point the phone at the middle of the screen (tripod), tap "Lock focus", then "Start measurement".
+ */
+class MainActivity : Activity() {
+
+    private lateinit var texView: TextureView
+    private lateinit var status: TextView
+    private lateinit var ipEdit: EditText
+    private lateinit var settleEdit: EditText
+    private lateinit var lockBtn: Button
+    private lateinit var startBtn: Button
+
+    private var rig: CameraRig? = null
+    private var worker: Thread? = null
+    @Volatile private var stopReq = false
+    private var locked = false
+    private val prefs by lazy { getSharedPreferences("abl", MODE_PRIVATE) }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        buildUi()
+        if (checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(Manifest.permission.CAMERA), 1)
+        }
+    }
+
+    private fun buildUi() {
+        val root = LinearLayout(this); root.orientation = LinearLayout.HORIZONTAL
+        texView = TextureView(this)
+        root.addView(texView, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 3f))
+        val side = LinearLayout(this); side.orientation = LinearLayout.VERTICAL; side.setPadding(16, 16, 16, 16)
+        root.addView(side, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 2f))
+
+        side.addView(label("PC address (shown in abl-not > Patterns...)"))
+        ipEdit = EditText(this); ipEdit.setSingleLine(); ipEdit.hint = "192.168.1.20:8765"
+        ipEdit.setText(prefs.getString("ip", ""))
+        side.addView(ipEdit)
+        side.addView(label("Wait after a window appears (s)"))
+        settleEdit = EditText(this); settleEdit.setSingleLine(); settleEdit.inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
+        settleEdit.setText(prefs.getString("settle", "4"))
+        side.addView(settleEdit)
+
+        lockBtn = Button(this); lockBtn.text = "1. Lock focus + manual"
+        lockBtn.setOnClickListener { toggleLock() }
+        side.addView(lockBtn)
+        startBtn = Button(this); startBtn.text = "2. Start measurement"
+        startBtn.setOnClickListener { if (worker?.isAlive == true) stopReq = true else startMeasurement() }
+        side.addView(startBtn)
+        status = TextView(this); status.text = "Open the abl-not Patterns window on the PC, enter its address and aim the phone at the centre of the screen."
+        status.gravity = Gravity.TOP
+        side.addView(status, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        setContentView(root)
+
+        texView.surfaceTextureListener = object : TextureView.SurfaceTextureListener {
+            override fun onSurfaceTextureAvailable(st: SurfaceTexture, w: Int, h: Int) { openCamera(st) }
+            override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, w: Int, h: Int) {}
+            override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean { closeCamera(); return true }
+            override fun onSurfaceTextureUpdated(st: SurfaceTexture) {}
+        }
+    }
+
+    private fun label(t: String) = TextView(this).also { it.text = t; it.textSize = 12f }
+
+    private fun say(s: String) { runOnUiThread { status.text = s } }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED && texView.isAvailable) openCamera(texView.surfaceTexture!!)
+        else if (grantResults.isNotEmpty()) say("Camera permission is needed.")
+    }
+
+    private fun openCamera(st: SurfaceTexture) {
+        if (checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) return
+        closeCamera()
+        val r = CameraRig(this, st)
+        rig = r
+        r.open({ say("Camera ready (RAW, ${Build.MODEL}). Aim at the screen, then tap 'Lock focus'.") }, { say("Error: $it") })
+    }
+
+    private fun closeCamera() { stopReq = true; rig?.close(); rig = null; locked = false }
+
+    override fun onDestroy() { closeCamera(); super.onDestroy() }
+
+    private fun toggleLock() {
+        val r = rig ?: return
+        if (!locked) { r.lockManual(); locked = true; lockBtn.text = "Unlock (auto focus)"; say("Focus locked, exposure manual. The preview may look dark: that is normal for a bright HDR window.") }
+        else { r.unlock(); locked = false; lockBtn.text = "1. Lock focus + manual"; say("Auto focus again.") }
+    }
+
+    private fun snap(ns: Long, rg: CameraRig): Long {
+        val frame = 4_166_667L   // 1/240 s: whole refresh periods avoid banding from the panel
+        var e = ns
+        if (e >= frame) e = (e.toDouble() / frame).roundToLong().coerceAtLeast(1) * frame
+        return e.coerceIn(rg.minExposureNs, rg.maxExposureNs)
+    }
+
+    private fun startMeasurement() {
+        val r = rig ?: return say("Camera not ready.")
+        val addr = ipEdit.text.toString().trim().removePrefix("http://").trimEnd('/')
+        if (addr.isEmpty()) return say("Enter the PC address first.")
+        if (!locked) { r.lockManual(); locked = true; runOnUiThread { lockBtn.text = "Unlock (auto focus)" } }
+        val settle = settleEdit.text.toString().replace(',', '.').toDoubleOrNull() ?: 4.0
+        prefs.edit().putString("ip", addr).putString("settle", settle.toString()).apply()
+        stopReq = false
+        startBtn.text = "Stop"
+        worker = Thread {
+            try { measure(r, PcClient("http://$addr"), settle) }
+            catch (e: Exception) { say("Error: ${e.message}") }
+            finally { try { PcClient("http://$addr").cmd("black") } catch (_: Exception) {}; runOnUiThread { startBtn.text = "2. Start measurement" } }
+        }.also { it.start() }
+    }
+
+    private fun measure(r: CameraRig, pc: PcClient, settleSec: Double) {
+        val st = pc.state()
+        val n = st.getInt("count")
+        val wins = st.getJSONArray("windows")
+        val iso = r.minIso
+        var exp = snap(1_000_000L, r)          // 1/1000 s first guess, refined per window
+        var longest = exp
+        for (i in 0 until n) {
+            if (stopReq) { say("Stopped."); return }
+            val pct = wins.getDouble(i)
+            val pctS = String.format(Locale.US, "%.2f", pct)
+            say("Window $pctS % (${i + 1}/$n): black, then pattern...")
+            pc.cmd("black"); Thread.sleep(3000)
+            pc.gotoWindow(i)
+            var tries = 0
+            while (pc.state().getInt("index") != i && tries++ < 50) Thread.sleep(100)
+            val shown = System.currentTimeMillis()
+            Thread.sleep((settleSec * 1000).toLong())
+
+            // fit the exposure so the brightest area sits at about 60 % of full scale (never clipped)
+            var clipped = false
+            for (k in 0 until 6) {
+                if (stopReq) { say("Stopped."); return }
+                say("Window $pctS %: exposure fit ${k + 1}, 1/${(1e9 / exp).roundToLong()} s")
+                val s = r.capture(exp, iso, false) ?: throw RuntimeException("Capture failed")
+                val f = s.peakFrac
+                if (f in 0.35..0.85) break
+                val ne = snap((exp * 0.6 / f.coerceAtLeast(0.004)).toLong().coerceAtLeast(1), r)
+                if (ne == exp) { if (f > 0.9) clipped = true; break }
+                exp = ne
+            }
+            say("Window $pctS %: taking the RAW photo...")
+            val fin = r.capture(exp, iso, true) ?: throw RuntimeException("Capture failed")
+            if (fin.peakFrac > 0.95) clipped = true
+            val delay = System.currentTimeMillis() - shown
+            if (exp > longest) longest = exp
+            pc.cmd("black")
+            say("Window $pctS %: sending ${(fin.dng!!.size / 1024)} KB...")
+            val name = String.format(Locale.US, "w%02d_%s.dng", i, pctS.replace('.', 'p'))
+            pc.upload(name, fin.dng!!, meta("window", i, pct, fin, clipped, delay))
+        }
+        if (stopReq) { say("Stopped."); return }
+        // dark frame: black screen, same ISO, longest exposure used
+        say("Dark frame...")
+        pc.cmd("black"); Thread.sleep(2000)
+        val d = r.capture(longest, iso, true) ?: throw RuntimeException("Capture failed")
+        pc.upload("black.dng", d.dng!!, meta("black", -1, 0.0, d, false, 0))
+        pc.cmd("restart")
+        say("Done: ${n + 1} photos sent to the PC (captures folder next to abl-not.json). Close the Patterns window on the PC.")
+    }
+
+    private fun meta(kind: String, i: Int, pct: Double, s: Shot, clipped: Boolean, delayMs: Long): Map<String, String> = mapOf(
+        "Kind" to kind,
+        "Index" to i.toString(),
+        "Pct" to String.format(Locale.US, "%.3f", pct),
+        "ExposureNs" to s.exposureNs.toString(),
+        "Iso" to s.iso.toString(),
+        "Aperture" to String.format(Locale.US, "%.3f", s.aperture),
+        "Focus" to String.format(Locale.US, "%.4f", s.focus),
+        "PeakFrac" to String.format(Locale.US, "%.4f", s.peakFrac),
+        "White" to s.whiteLevel.toString(),
+        "Black" to s.blackLevel.toString(),
+        "Clipped" to clipped.toString(),
+        "DelayMs" to delayMs.toString(),
+        "Device" to (Build.MANUFACTURER + " " + Build.MODEL).replace(Regex("[^A-Za-z0-9 ._-]"), "")
+    )
+}
