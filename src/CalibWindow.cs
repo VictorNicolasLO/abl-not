@@ -135,7 +135,7 @@ namespace AblOverlay
             y += 24;
             lblNotes = Gui.Make(hw, "EDIT", "", 0x4 | 0x800 | 0x200000 | 0x40 | 0x10000, 0x200, 14, y, 696, 92, ID_NOTES);
             Win.SendMessageW(lblNotes, 0xC5, (IntPtr)0x7FFFFFFF, IntPtr.Zero);
-            SetNotes("Take the photos with the phone app first ("Start test patterns" in this window, then the phone app). Pick the folder and press 'Analyze photos'. You can also use this window to edit the profile by hand.");
+            SetNotes("Take the photos with the phone app first ('Start test patterns' in this window, then the phone app). Pick the folder and press 'Analyze photos'. You can also use this window to edit the profile by hand.");
             y += 100;
             btnApply = Gui.Make(hw, "BUTTON", "Use as new calibrated profile", 0x10000, 0, 14, y, 250, 32, ID_APPLY);
             Gui.Make(hw, "BUTTON", "Close", 0x10000, 0, 604, y, 106, 32, ID_CLOSE);
