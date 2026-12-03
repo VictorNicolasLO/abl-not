@@ -46,8 +46,9 @@ namespace AblOverlay
         static bool registered;
         static Config cfg;
 
-        const int ID_FOLDER = 9101, ID_REFRESH = 9102, ID_ANCHOR = 9103, ID_ANCHORNITS = 9104, ID_ANALYZE = 9105, ID_VAL = 9200, ID_NOTES = 9120, ID_APPLY = 9130, ID_CLOSE = 9131, ID_PATS = 9140, ID_PATSTATUS = 9141, ID_VERIFY = 9142, ID_VLEVELS = 9143, ID_VWINS = 9144, ID_PCOLOR = 9145;
-        const uint WM_DONE = 0x8001;
+        const int ID_FOLDER = 9101, ID_REFRESH = 9102, ID_ANCHOR = 9103, ID_ANCHORNITS = 9104, ID_ANALYZE = 9105, ID_VAL = 9200, ID_NOTES = 9120, ID_APPLY = 9130, ID_CLOSE = 9131, ID_PATS = 9140, ID_PATSTATUS = 9141, ID_VERIFY = 9142, ID_VLEVELS = 9143, ID_VWINS = 9144, ID_PCOLOR = 9145, ID_FITCH = 9146, ID_USECH = 9147;
+        const uint WM_DONE = 0x8001, WM_FITDONE = 0x8002;
+        static ChannelFit pendingFit; static IntPtr btnFit, chkUse, lblWeights;
         static IntPtr cbColor, btnPats, btnVerify, edVLevels, edVWins, lblPats, cbFolder, cbAnchor, edAnchor, lblNotes, btnAnalyze, btnApply;
         static IntPtr[] edVal = new IntPtr[10];
         static double xmin = 1; static int WW = 724; static IntPtr ownerH; static double[] carryWin, carryVals, carryMeasured; static string carryNotes;
@@ -84,7 +85,7 @@ namespace AblOverlay
                 Native.RegisterClassW(ref wc); registered = true;
             }
             const uint style = 0x00CA0000 | 0x02000000;   // caption, system menu, minimize box, clip children
-            RECT r = new RECT { L = 0, T = 0, R = Gui.S(Profile.WinWidth(N)), B = Gui.S(720 + 30 * Profile.Rows(N)) };
+            RECT r = new RECT { L = 0, T = 0, R = Gui.S(Profile.WinWidth(N)), B = Gui.S(764 + 30 * Profile.Rows(N)) };
             Win.AdjustWindowRectEx(ref r, style, false, 0);
             Handle = Native.CreateWindowExW(0, "AblOverlayCalib", "abl-not - calibrate the ABL profile", style, unchecked((int)0x80000000), unchecked((int)0x80000000), r.R - r.L, r.B - r.T, owner, IntPtr.Zero, inst, IntPtr.Zero);
             Win.SendMessageW(Handle, 0x80, (IntPtr)1, Gui.IconBig); Win.SendMessageW(Handle, 0x80, IntPtr.Zero, Gui.IconSmall);
@@ -122,6 +123,12 @@ namespace AblOverlay
             edVLevels = Gui.Make(hw, "EDIT", cfg.VerifyLevels ?? "", 0x10000 | 0x80, 0x200, 388, y, 110, 24, ID_VLEVELS);
             Gui.Make(hw, "STATIC", "windows (%)", 0, 0, 508, y + 4, 70, 20, 0);
             edVWins = Gui.Make(hw, "EDIT", cfg.VerifyWindows ?? "", 0x10000 | 0x80, 0x200, 580, y, WW - 594, 24, ID_VWINS);
+            y += 40;
+            btnFit = Gui.Make(hw, "BUTTON", "Fit channel weights", 0x10000, 0, 130, y - 1, 170, 28, ID_FITCH);
+            Gui.Make(hw, "STATIC", "From the newest white, red, green and blue runs", 0, 0, 14, y + 1, 112, 34, 0);
+            lblWeights = Gui.Make(hw, "STATIC", WeightsText(cfg), 0, 0, 310, y + 4, 230, 20, 0);
+            chkUse = Gui.Make(hw, "BUTTON", "Use channel weights", 0x10000 | 0x3, 0, WW - 190, y + 2, 176, 22, ID_USECH);
+            Win.SendMessageW(chkUse, 0xF1, (IntPtr)(cfg.UseChannelWeights ? 1 : 0), IntPtr.Zero);
             y += 44;
             Gui.Make(hw, "STATIC", "Capture folder", 0, 0, 14, y + 4, 110, 20, 0);
             cbFolder = Gui.Make(hw, "COMBOBOX", "", 0x3 | 0x200000 | 0x10000, 0, 130, y, WW - 294, 220, ID_FOLDER);
@@ -192,6 +199,41 @@ namespace AblOverlay
             string dir = folders[fi]; double apct = Calib.Windows[ai];
             Win.EnableWindow(btnAnalyze, false); SetNotes("Analyzing the photos...");
             new Thread(() => { var r = Calib.Analyze(dir, apct, an); pending = r; Win.PostMessageW(Handle, WM_DONE, IntPtr.Zero, IntPtr.Zero); }) { IsBackground = true }.Start();
+        }
+
+        static string WeightsText(Config c)
+        {
+            var w = Calib.ParseWeights(c.ChannelWeights);
+            return string.Format(CultureInfo.InvariantCulture, "weights R {0:0.000}  G {1:0.000}  B {2:0.000}", w[0], w[1], w[2]);
+        }
+
+        static void FitChannels()
+        {
+            string wh = null; var col = new string[3];
+            foreach (var d in folders)   // newest first
+            {
+                string k = Calib.FolderColor(d);
+                if (k == "white" && wh == null && Directory.GetFiles(d, "*.dng").Length > 3) wh = d;
+                else if (k == "red" && col[0] == null) col[0] = d; else if (k == "green" && col[1] == null) col[1] = d; else if (k == "blue" && col[2] == null) col[2] = d;
+            }
+            var miss = new List<string>(); if (wh == null) miss.Add("white (a normal calibration)");
+            if (col[0] == null) miss.Add("red"); if (col[1] == null) miss.Add("green"); if (col[2] == null) miss.Add("blue");
+            if (miss.Count > 0) { SetNotes("Missing capture folders: " + string.Join(", ", miss) + ".\nChoose a color in the 'color' box, run the test patterns and the phone app for each one (compensation OFF), then press this again."); return; }
+            Win.EnableWindow(btnFit, false); SetNotes("Fitting channel weights from the photos...");
+            string w0 = wh, r0 = col[0], g0 = col[1], b0 = col[2];
+            new Thread(() => { pendingFit = Calib.FitChannels(w0, r0, g0, b0); Win.PostMessageW(Handle, WM_FITDONE, IntPtr.Zero, IntPtr.Zero); }) { IsBackground = true }.Start();
+        }
+
+        static void FitDone()
+        {
+            Win.EnableWindow(btnFit, true);
+            var f = pendingFit; if (f == null) return;
+            var sb = new StringBuilder(); foreach (var n in f.Notes) sb.AppendLine(n);
+            if (f.Error.Length > 0) { SetNotes("Could not fit: " + f.Error + "\n" + sb); return; }
+            cfg.ChannelWeights = string.Format(CultureInfo.InvariantCulture, "{0:0.0000},{1:0.0000},{2:0.0000}", f.Weights[0], f.Weights[1], f.Weights[2]);
+            Gui.MarkDirty(); Win.SetWindowTextW(lblWeights, WeightsText(cfg));
+            sb.Append("Saved. Tick 'Use channel weights' to apply them (shader overlay and LUT mode).");
+            SetNotes(sb.ToString());
         }
 
         static void Done()
@@ -396,6 +438,8 @@ namespace AblOverlay
                             int id = (int)((long)w & 0xFFFF), code = (int)(((long)w >> 16) & 0xFFFF);
                             if (id == ID_PATS && code == 0) { Gui.StartPatterns(); lastBtn = ""; UpdatePats(); }
                             else if (id == ID_PCOLOR && code == 1) { int ci = (int)Win.SendMessageW(cbColor, 0x147, IntPtr.Zero, IntPtr.Zero); cfg.PatternColor = Math.Max(0, ci); Gui.MarkDirty(); }
+                            else if (id == ID_FITCH && code == 0) FitChannels();
+                            else if (id == ID_USECH && code == 0) { cfg.UseChannelWeights = (int)Win.SendMessageW(chkUse, 0xF0, IntPtr.Zero, IntPtr.Zero) == 1; Gui.MarkDirty(); Gui.ChannelWeightsChanged(); }
                             else if (id == ID_VERIFY && code == 0) { Gui.StartVerify(); lastVb = ""; UpdatePats(); }
                             else if (id == ID_VLEVELS && code == 0x300) { cfg.VerifyLevels = Txt(edVLevels); Gui.MarkDirty(); }
                             else if (id == ID_VWINS && code == 0x300) { cfg.VerifyWindows = Txt(edVWins); Gui.MarkDirty(); }
@@ -412,6 +456,7 @@ namespace AblOverlay
                         }
                     case 0x113: UpdatePats(); return IntPtr.Zero;   // WM_TIMER
                     case WM_DONE: Done(); return IntPtr.Zero;
+                    case WM_FITDONE: FitDone(); return IntPtr.Zero;
                     case 0x2:     // WM_DESTROY
                         Win.KillTimer(h, (IntPtr)1); Handle = IntPtr.Zero; return IntPtr.Zero;
                 }

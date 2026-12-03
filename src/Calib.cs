@@ -11,7 +11,7 @@ namespace AblOverlay
     // Analysis of the RAW photos taken by the abl-not camera app: window size -> relative brightness.
     // No Windows dependencies (testable anywhere).
     // ------------------------------------------------------------------------------------------------
-    public class RawImage { public int W, H; public ushort[] Data; public int Black = -1, White = -1; }
+    public class RawImage { public int W, H; public ushort[] Data; public int Black = -1, White = -1; public int[] Cfa = { 0, 1, 1, 2 }; /* 2x2 mosaic: 0 = red, 1 = green, 2 = blue sites (row-major) */ }
 
     public static class DngReader
     {
@@ -90,6 +90,8 @@ namespace AblOverlay
             if (raw.Tags.TryGetValue(0xC61D, out var wl) && wl.Length > 0) img.White = (int)wl[0];
             if (img.Black < 0) foreach (var f in all) if (f.Tags.TryGetValue(0xC61A, out var b3) && b3.Length > 0) { img.Black = (int)b3[0]; break; }
             if (img.White < 0) foreach (var f in all) if (f.Tags.TryGetValue(0xC61D, out var w3) && w3.Length > 0) { img.White = (int)w3[0]; break; }
+            if (raw.Tags.TryGetValue(0x828E, out var cf) && cf.Length >= 4 && (!raw.Tags.TryGetValue(0x828D, out var cd) || (cd.Length >= 2 && cd[0] == 2 && cd[1] == 2)))
+                img.Cfa = new[] { (int)cf[0], (int)cf[1], (int)cf[2], (int)cf[3] };
             return img;
         }
     }
@@ -112,7 +114,7 @@ namespace AblOverlay
         public double[] Windows;          // verify: the window list of the refined profile (may have more points than before)
     }
 
-    public static class Calib
+    public static partial class Calib
     {
         public static double[] Windows = { 1, 2, 5, 10, 15, 25, 35, 50, 75, 100 };   // the profile windows to analyse (set by the calibrate window)
 

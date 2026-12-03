@@ -41,6 +41,8 @@ namespace AblOverlay
 
         // --- verify with the compensation on (Calibrate... > Verify): white windows at several brightness levels ---
         public string VerifyLevels { get; set; } = "60, 120, 200";               // nits of the white windows
+        public string ChannelWeights { get; set; } = "0.3333,0.3333,0.3333";   // power weights of R, G, B (sum 1), fitted by Calibrate > Fit channel weights
+        public bool UseChannelWeights { get; set; } = false;
         public int PatternColor { get; set; } = 0;   // 0 white, 1 red, 2 green, 3 blue
         public string VerifyWindows { get; set; } = "";                          // "" = automatic subset of the profile windows
 

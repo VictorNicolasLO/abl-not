@@ -314,6 +314,8 @@ namespace AblOverlay
             Refresh();
         }
         // the profile point list changed (Profile points window): refresh the boxes and restart the engine so the shader is rebuilt
+        // channel weights toggled / refitted: the weights live in the shader (uniforms) and the LUT model, so rebuild
+        public static void ChannelWeightsChanged() { dirty = true; RestartIfRunning(); }
         public static void ProfileChanged()
         {
             dirty = true; ParamsWindow.Close();
