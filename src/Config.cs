@@ -12,7 +12,7 @@ namespace AblOverlay
         // --- what to run ---
         public string Shader { get; set; } = "ABL_DTM_All.fx";   // file name inside the shaders folder (or a full path)
         public string Display { get; set; } = "";                // "" = primary, or e.g. \\.\DISPLAY1
-        public int Mode { get; set; } = 0;                       // 0 = shader overlay (full quality), 1 = LUT / gamma ramp (fastest, no overlay)
+        public int Mode { get; set; } = 1;                       // default LUT. 0 = shader overlay (full quality), 1 = LUT / gamma ramp (fastest, no overlay)
         public string Preset { get; set; } = Presets.DefaultName; // monitor profile name, or "Custom"
 
         // --- presentation / latency ---
