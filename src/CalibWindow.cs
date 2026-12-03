@@ -449,7 +449,7 @@ namespace AblOverlay
                             else if (id == ID_PCOLOR && code == 1) { int ci = (int)Win.SendMessageW(cbColor, 0x147, IntPtr.Zero, IntPtr.Zero); cfg.PatternColor = Math.Max(0, ci); Gui.MarkDirty(); }
                             else if (id == ID_FITCH && code == 0) FitChannels();
                             else if (id == ID_ADAPT && code == 0) { cfg.PatternAdaptive = (int)Win.SendMessageW(chkAdapt, 0xF0, IntPtr.Zero, IntPtr.Zero) == 1; Gui.MarkDirty(); }
-                            else if (id == ID_ADTOL && code == 0x300) { if (double.TryParse(Txt(edAdTol).Trim().Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out double tv) && tv >= 0.3 && tv <= 10) { cfg.AdaptiveTolPct = tv; Gui.MarkDirty(); } }
+                            else if (id == ID_ADTOL && code == 0x300) { if (double.TryParse(Txt(edAdTol).Trim().Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out double tv) && tv >= 0.01 && tv <= 10) { cfg.AdaptiveTolPct = tv; Gui.MarkDirty(); } }
                             else if (id == ID_ADMAX && code == 0x300) { if (int.TryParse(Txt(edAdMax).Trim(), out int mv) && mv >= 10 && mv <= Profile.MaxPoints) { cfg.AdaptiveMaxPoints = mv; Gui.MarkDirty(); } }
                             else if (id == ID_USECH && code == 0) { cfg.UseChannelWeights = (int)Win.SendMessageW(chkUse, 0xF0, IntPtr.Zero, IntPtr.Zero) == 1; Gui.MarkDirty(); Gui.ChannelWeightsChanged(); }
                             else if (id == ID_VERIFY && code == 0) { Gui.StartVerify(); lastVb = ""; UpdatePats(); }

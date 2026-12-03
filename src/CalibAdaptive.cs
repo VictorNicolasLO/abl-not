@@ -50,7 +50,7 @@ namespace AblOverlay
             double bd = 1e9; foreach (double v in seeds) if (Math.Abs(Math.Log(v / 10)) < bd) { bd = Math.Abs(Math.Log(v / 10)); repeatPct = v; }
         }
 
-        public double EffTol { get { return Math.Max(Tol, 3 * 1.22 * Sigma); } }
+        public double EffTol { get { return Tol; } }   // exactly what the user set (photo noise is only reported)
 
         // number of distinct windows measured so far
         public int Done { get { lock (lk) return samples.Count; } }
@@ -148,6 +148,7 @@ namespace AblOverlay
                 {
                     Sigma = Math.Max(0.003, Math.Abs(Math.Log(l[0] / l[1])) / Math.Sqrt(2));
                     Notes.Add(string.Format(CultureInfo.InvariantCulture, "Repeat of {0:0.##} %: photos differ by {1:0.0} % (tolerance {2:0.0} %).", j.Pct, Math.Abs(Math.Log(l[0] / l[1])) * 100, EffTol * 100));
+                    if (Tol < 3 * 1.22 * Sigma) Notes.Add(string.Format(CultureInfo.InvariantCulture, "Tolerance {0:0.##} % is below about 3x the photo noise ({1:0.0} %): the extra points follow noise; the maximum number of points still limits the run.", Tol * 100, Sigma * 100));
                     if (Math.Abs(Math.Log(l[0] / l[1])) > 0.03) Notes.Add("The two photos of the same window differ by more than 3 %: the screen or the room light may be drifting.");
                 }
                 if (j.Seed) { MakeSeedGaps(); return; }
