@@ -94,7 +94,53 @@ namespace AblOverlay
 
         public bool HybridOn { get { return P("HybridAmount", 0) > 0.0001; } }
 
-        static double CC(double x, double gr, double D) { double L = x * gr; return L * (D + L / (gr * gr)) / (D + L); }
+        // The shader's tone curves (CurveType): f(x) for input nits x, total gain g = D / curve_like, display peak D. x -> D maps to D for all of them.
+        double Core(double x, double g, double D)
+        {
+            int type = (int)P("CurveType", 0);
+            switch (type)
+            {
+                case 1:
+                    {   // soft clip
+                        double p = P("HardnessSC", 2), L = g * x, K = g * D / Math.Pow(Math.Pow(g, p) - 1.0, 1.0 / p);
+                        return L / Math.Pow(1.0 + Math.Pow(L / K, p), 1.0 / p);
+                    }
+                case 2:
+                    {   // BT.2390 EETF shoulder in PQ
+                        double k = P("ShoulderK", 0.5), Ps = PqFromNits(g * D), ml = PqFromNits(D) / Ps, KS = Math.Max((1.0 + k) * ml - k, 0.0);
+                        double e = Math.Min(Math.Max(PqFromNits(g * x) / Ps, 0), 1);
+                        double t = Math.Min(Math.Max((e - KS) / Math.Max(1.0 - KS, 1e-4), 0), 1), t2 = t * t, t3 = t2 * t;
+                        double h = (2 * t3 - 3 * t2 + 1) * KS + (t3 - 2 * t2 + t) * (1.0 - KS) + (-2 * t3 + 3 * t2) * ml;
+                        return PqToNits((e >= KS ? h : e) * Ps);
+                    }
+                case 3:
+                    {   // adaptive gain
+                        double q = P("FadeSharp", 2), kc = P("FadeCenter", 1) * (D / g), wD = 1.0 / (1.0 + Math.Pow(D / kc, q)), w = 1.0 / (1.0 + Math.Pow(x / kc, q));
+                        double gw = Math.Min(Math.Max((w - wD) / Math.Max(1.0 - wD, 1e-4), 0), 1);
+                        return x * Math.Pow(2.0, Math.Log(g, 2.0) * gw);
+                    }
+                case 4:
+                    {   // PQ exposure
+                        double p = P("HardnessPQ", 4), c = D / g, Em = PqFromNits(D), s = Em / PqFromNits(c), E = PqFromNits(x) * s;
+                        double K = Em * s / Math.Pow(Math.Max(Math.Pow(s, p) - 1.0, 1e-4), 1.0 / p);
+                        return PqToNits(E / Math.Pow(1.0 + Math.Pow(E / K, p), 1.0 / p));
+                    }
+                case 5:
+                    {   // log power
+                        double gam = Math.Pow(1.0 / g, P("LiftExp", 0.5));
+                        return D * Math.Pow(Math.Max(x, 0.0) / D, gam);
+                    }
+                case 6:
+                    {   // filmic (Hable)
+                        double W = P("WhitePoint", 6), A = P("ToeStrength", 0.15);
+                        Func<double, double> hable = v => ((v * (A * v + 0.1 * 0.5) + 0.2 * 0.02) / (v * (A * v + 0.5) + 0.2 * 0.3)) - 0.02 / 0.3;
+                        double f = D * hable(W * g * x / D) / hable(W * g);
+                        return x + (f - x) * Math.Min(Math.Max((g - 1.0) * 2.0, 0), 1);
+                    }
+                default:
+                    { double L = x * g; return L * (D + L / (g * g)) / (D + L); }   // ColorControl
+            }
+        }
 
         // ColorControl curve for the gamma ramp (ramp acts on the PQ-encoded signal).
         // Hybrid (optional): pk = brightest channel of the frame; part of the gain is a linear lift, the curve handles the rest.
@@ -112,8 +158,8 @@ namespace AblOverlay
             bool shoulder = gl > 1.0001 && gr > 1.0001;
             if (shoulder)
             {
-                double e = 0.002 * D; fk = CC(xk * gl, gr, D);
-                sk = Math.Max((CC((xk + e) * gl, gr, D) - CC((xk - e) * gl, gr, D)) / (2 * e), 1e-3);
+                double e = 0.002 * D; fk = Core(xk * gl, gr, D);
+                sk = Math.Max((Core((xk + e) * gl, gr, D) - Core((xk - e) * gl, gr, D)) / (2 * e), 1e-3);
                 dl = Math.Max(D - xk, 1e-3); double rm = Math.Max(D - fk, 1e-3);
                 b = (sk * dl / rm - 1.0) / dl; sD = sk / ((1.0 + b * dl) * (1.0 + b * dl));
             }
@@ -128,7 +174,7 @@ namespace AblOverlay
                     double t = x - xk, tc = Math.Min(t, dl);
                     f = fk + sk * tc / (1.0 + b * tc) + sD * (t - tc);
                 }
-                else f = CC(x * gl, gr, D);
+                else f = Core(x * gl, gr, D);
                 double Ld = Math.Min(10000, Math.Max(0, f));
                 ramp[i] = (ushort)Math.Round(Math.Min(1.0, Math.Max(0.0, PqFromNits(Ld))) * 65535.0);
             }
@@ -138,7 +184,7 @@ namespace AblOverlay
 
         const double m1 = 0.1593017578125, m2 = 78.84375, c1 = 0.8359375, c2 = 18.8515625, c3 = 18.6875;
         public static double PqToNits(double e) { double p = Math.Pow(Math.Max(e, 0), 1 / m2); return 10000 * Math.Pow(Math.Max(p - c1, 0) / (c2 - c3 * p), 1 / m1); }
-        static double PqFromNits(double n) { double y = Math.Pow(Math.Max(n, 0) / 10000, m1); return Math.Pow((c1 + c2 * y) / (1 + c3 * y), m2); }
+        public static double PqFromNits(double n) { double y = Math.Pow(Math.Max(n, 0) / 10000, m1); return Math.Pow((c1 + c2 * y) / (1 + c3 * y), m2); }
 
         // synthetic parameter list for the parameters window in LUT mode
         public static List<Uni> Uniforms()
@@ -150,6 +196,15 @@ namespace AblOverlay
             add("DisplayPeak", "Display peak (nits)", "Monitor", "float", 1000, 400, 4000, null);
             add("Strength", "ABL aggressiveness", "Curve", "float", 1, 0.5, 2, null);
             add("CompStrength", "Compensation strength", "Curve", "float", 1, 0, 1, null);
+            add("CurveType", "Tone curve", "Tone curve", "int", 0, 0, 6, new[] { "0 ColorControl (default)", "1 Soft clip", "2 BT.2390 EETF", "3 Adaptive gain", "4 PQ exposure", "5 Log power", "6 Filmic (Hable)" });
+            add("HardnessSC", "[1 Soft clip] Shoulder hardness p", "Tone curve", "float", 2, 1, 6, null);
+            add("ShoulderK", "[2 EETF] Shoulder width k", "Tone curve", "float", 0.5, 0.2, 1.5, null);
+            add("FadeSharp", "[3 Adaptive] Fade sharpness q", "Tone curve", "float", 2, 1, 2.5, null);
+            add("FadeCenter", "[3 Adaptive] Fade center (x curve_like)", "Tone curve", "float", 1, 0.5, 2, null);
+            add("HardnessPQ", "[4 PQ exposure] Shoulder hardness p", "Tone curve", "float", 4, 1, 8, null);
+            add("LiftExp", "[5 Log power] Lift exponent s", "Tone curve", "float", 0.5, 0.1, 1.5, null);
+            add("WhitePoint", "[6 Filmic] White point W", "Tone curve", "float", 6, 1.5, 11.2, null);
+            add("ToeStrength", "[6 Filmic] Shoulder strength A", "Tone curve", "float", 0.15, 0.05, 0.4, null);
             add("ProfileInterp", "Profile interpolation", "Curve", "int", 0, 0, 1, new[] { "Smooth, extended (no clamping)", "Linear, clamped" });
             add("TailScale", "Extension strength beyond the profile", "Curve", "float", 1, 0, 2, null);
             add("MinCurveLike", "Lowest allowed peak (nits)", "Curve", "float", 120, 50, 500, null);

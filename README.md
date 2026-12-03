@@ -46,6 +46,8 @@ LUT mode also has the optional **hybrid (linear + curve)** lift (Parameters > *H
 
 **Profile points (experimental):** choose 5 / 10 / 15 / 20 points or your own list of window sizes for the shaders, LUT mode and the phone measurement (see docs/MEASURING.md).
 
+**LUT mode tone curves:** the same seven curves as the shaders (ColorControl, Soft clip, BT.2390 EETF, Adaptive gain, PQ exposure, Log power, Filmic) are available in LUT mode: Parameters > *Tone curve*. They work per channel, like the "Per channel" color mode of the shaders, and combine with the Hybrid option.
+
 **LUT live view** (main window, LUT mode): real-time charts of the ABL profile with the current operating point, the tone curve the gamma ramp applies right now, and the last 20 seconds of mean / frame peak / curve_like.
 
 LUT mode can also use the **Classic 5-point profile** (2/10/25/50/100 %): Parameters > *ABL profile*. For the Classic feel, also set attack 0.25 s and release 1.5 s.
