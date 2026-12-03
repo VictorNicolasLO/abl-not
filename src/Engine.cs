@@ -322,6 +322,7 @@ namespace AblOverlay
 
                 var sw = Stopwatch.StartNew(); double last = 0, minFrame = cfg.MaxFps > 0 ? 1000.0 / cfg.MaxFps : 0;
                 byte* info = stackalloc byte[64];
+                IntPtr* none = stackalloc IntPtr[1]; none[0] = IntPtr.Zero;   // allocated once: stackalloc inside the frame loop is never freed and overflows the stack after minutes
                 double wSum = 0, wMax = 0, sSum = 0, sMax = 0, subStart = 0, aSum = 0, aMax = 0, pSum = 0, pMax = 0, gapMax = 0, lastPresent = 0; int coalesced = 0, timeouts = 0, nAcq = 0; long frames = 0; double dtAcc = 0; int measureCount = 0; int everyN = Math.Max(1, cfg.MeasureEveryNFrames); double fpsT = 0; int fpsN = 0;
                 string result = "stop";
                 while (!Quit)
@@ -371,7 +372,6 @@ namespace AblOverlay
                         if (rt != null && rt.Mips > 1) ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, void>)Com.S(ctx, 54))(ctx, rt.Srv); // GenerateMips
                     }
                     // unbind so the next frame can write the targets
-                    IntPtr* none = stackalloc IntPtr[1]; none[0] = IntPtr.Zero;
                     ((delegate* unmanaged[Stdcall]<IntPtr, uint, IntPtr*, IntPtr, void>)Com.S(ctx, 33))(ctx, 1, none, IntPtr.Zero);
 
                     double tp0 = sw.Elapsed.TotalMilliseconds; sSum += tp0 - subStart; if (tp0 - subStart > sMax) sMax = tp0 - subStart; int ph = ((delegate* unmanaged[Stdcall]<IntPtr, uint, uint, int>)Com.S(sc1, 8))(sc1, cfg.VSync ? 1u : 0u, (!cfg.VSync && allowTearing) ? 0x200u : 0u); double tp = sw.Elapsed.TotalMilliseconds - tp0; pSum += tp; if (tp > pMax) pMax = tp; if (lastPresent > 0 && tp0 - lastPresent > gapMax) gapMax = tp0 - lastPresent; lastPresent = tp0;

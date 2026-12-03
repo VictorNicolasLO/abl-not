@@ -174,6 +174,7 @@ float4 main(float4 pos : SV_Position) : SV_Target
                 Log.Write("Patterns on " + dname + " " + W + "x" + H + ": " + string.Join(",", wins) + " % at " + level.ToString("0") + " nits.");
 
                 var sw = Stopwatch.StartNew();
+                float* cb = stackalloc float[12];   // once, not per frame (stackalloc in a loop is never freed -> stack overflow after minutes)
                 int idx = 0; bool black = false, auto = false; double phaseStart = 0; bool capBeeped = false;
                 PatAuto = false; PatIndex = 0;
                 Action<int> setIdx = i => { idx = Math.Max(0, Math.Min(wins.Count - 1, i)); black = false; capBeeped = false; phaseStart = sw.Elapsed.TotalSeconds; };
@@ -214,7 +215,6 @@ float4 main(float4 pos : SV_Position) : SV_Target
                     double f = wins[idx] / 100.0, s = Math.Sqrt(f);
                     float rw = (float)Math.Round(W * s), rh = (float)Math.Round(H * s);
                     float x0 = (float)Math.Floor((W - rw) / 2), y0 = (float)Math.Floor((H - rh) / 2);
-                    float* cb = stackalloc float[12];
                     cb[0] = black ? 0 : x0; cb[1] = black ? 0 : y0; cb[2] = black ? 0 : x0 + rw; cb[3] = black ? 0 : y0 + rh;
                     cb[4] = lv; cb[5] = mk; cb[6] = black ? 15 : (idx & 15); cb[7] = 0;
                     cb[8] = H; cb[9] = msz; cb[10] = mgap; cb[11] = mx0;

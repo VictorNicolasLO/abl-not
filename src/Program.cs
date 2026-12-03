@@ -28,6 +28,10 @@ namespace AblOverlay
                 return 0;
             }
 
+            AppDomain.CurrentDomain.UnhandledException += (s, ev) =>
+            {   // leave a trace when a background thread dies (a stack overflow cannot be caught, but anything else can)
+                try { File.AppendAllText(Path.Combine(Path.GetDirectoryName(Paths.ConfigPath) ?? Paths.Base, "crash.log"), DateTime.Now.ToString("s") + "\n" + ev.ExceptionObject + "\n\n"); } catch { }
+            };
             Native.SetProcessDpiAwarenessContext(new IntPtr(-4));
             bool created;
             using (var mtx = new Mutex(true, "ablnot_SingleInstance_7c1f", out created))
