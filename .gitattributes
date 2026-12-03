@@ -1,0 +1,4 @@
+*.fx text eol=lf
+*.cs text eol=lf
+*.kt text eol=lf
+*.json text eol=lf

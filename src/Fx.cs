@@ -48,6 +48,7 @@ namespace AblOverlay
         }
         public static string Transpile(string fx, List<Uni> unis, List<Tex> texs, List<PassInfo> passes)
         {
+            fx = fx.Replace("\r\n", "\n").Replace("\r", "\n");   // CRLF checkouts (git autocrlf on Windows) would break the line-anchored regexes below
             fx = Regex.Replace(fx, @"^[ \t]*#include[ \t]+""ReShade\.fxh""[^\n]*\n", "", RegexOptions.Multiline);
             var samplers = new Dictionary<string, string>();
 
