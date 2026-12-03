@@ -43,3 +43,16 @@ For photos use RAW, manual and fixed ISO/shutter/white balance/focus on a tripod
 ## Phone camera app (Android)
 
 While the Patterns window is open, abl-not also starts a small server (default port 8765, `PhoneServer` / `PhonePort` in `abl-not.json`). The status line shows the address. The **abl-not camera** Android app (`android/`) connects to it, steps through the windows, takes a manually exposed RAW photo of each and sends them back; they are saved in `captures/<date-time>/` next to `abl-not.json`. See `android/README.md`. The server only answers while the patterns are open and accepts any device on your network, so use it on a network you trust.
+
+## Calibrate... (analyze the phone photos)
+
+**Calibrate...** in the main window opens the analyzer:
+
+1. Pick the capture folder (the newest is selected) and the window whose peak you know for sure (default 2 %), with its value in nits. The photos give the *shape* of the curve; this one value gives the scale. A spec-sheet or review value for the 2 % or 10 % window is fine.
+2. **Analyze photos** reads every DNG (16-bit uncompressed, what the Android app writes), finds the white window in each, averages the central part of it (all Bayer sites), subtracts the dark frame, divides by exposure and scales to your anchor.
+3. The graph shows the 5-point profile (2 / 10 / 25 / 50 / 100 %) with the smooth curve abl-not uses. The grey rings are the first measured values. **Drag the points up/down** or type values; points stay non-increasing with window size.
+4. **Use as new calibrated profile** saves `presets/calibrated_<time>.json` (1 %, 5 % and 75 % are interpolated from the curve), selects it and applies it immediately. It then appears in the "Monitor profile" list; share the json!
+
+The graph also works as a hand editor: without photos it starts from the current profile.
+
+Limits: veiling glare in the lens is not subtracted (large windows can read a few percent too high, which flattens the curve a little), and only 5 points are measured: 5 % lies on the curve between 2 % and 10 %, which can be some tens of nits off the real value. Photos taken with an ND filter or at a different ISO are fine as long as exposure and ISO are in the `.json` next to each photo.

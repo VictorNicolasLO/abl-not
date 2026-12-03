@@ -14,7 +14,7 @@ namespace AblOverlay
         // window messages / ids
         const uint WM_COMMAND = 0x111, WM_TIMER = 0x113, WM_CLOSE = 0x10, WM_DESTROY = 0x2, WM_SIZE = 0x5, WM_SETFONT = 0x30, WM_SETICON = 0x80, WM_APP = 0x8000;
         const uint WM_TRAY = WM_APP + 1, WM_SHOWME = WM_APP + 2;
-        const int ID_PRESET = 100, ID_SAVEPRESET = 101, ID_PEAK = 110 /*..117*/, ID_SHADER = 130, ID_DISPLAY = 131, ID_PARAMS = 132, ID_MODE = 133, ID_START = 140, ID_DEBUG = 141, ID_FOLDER = 142, ID_PATTERNS = 143, ID_OPT = 200 /*..*/;
+        const int ID_PRESET = 100, ID_SAVEPRESET = 101, ID_PEAK = 110 /*..117*/, ID_SHADER = 130, ID_DISPLAY = 131, ID_PARAMS = 132, ID_MODE = 133, ID_START = 140, ID_DEBUG = 141, ID_FOLDER = 142, ID_PATTERNS = 143, ID_CALIB = 144, ID_OPT = 200 /*..*/;
         const int M_SHOW = 1, M_START = 2, M_VISIBLE = 3, M_DEBUG = 4, M_EXIT = 5;
 
         public static Config Cfg;
@@ -106,6 +106,7 @@ namespace AblOverlay
             {
                 if (Win.IsDialogMessageW(hMain, ref m)) continue;
                 if (ParamsWindow.Handle != IntPtr.Zero && Win.IsDialogMessageW(ParamsWindow.Handle, ref m)) continue;
+                if (CalibWindow.Handle != IntPtr.Zero && Win.IsDialogMessageW(CalibWindow.Handle, ref m)) continue;
                 Native.TranslateMessage(ref m); Native.DispatchMessageW(ref m);
             }
             Shutdown();
@@ -175,6 +176,7 @@ namespace AblOverlay
 
             btnStart = Make(hMain, "BUTTON", "Start overlay", 0x10000 | 0x1, 0, 14, y, 150, 32, ID_START);
             btnDebug = Make(hMain, "BUTTON", "Debug bars", 0x3 | 0x10000, 0, 178, y + 5, 110, 22, ID_DEBUG);
+            Make(hMain, "BUTTON", "Calibrate...", 0x10000, 0, 304, y + 3, 130, 26, ID_CALIB);
             Make(hMain, "BUTTON", "Open folder", 0x10000, 0, 446, y + 3, 106, 26, ID_FOLDER);
             y += 42;
             lblStatus = Make(hMain, "STATIC", "", 0, 0, 14, y, 538, 36, 0);
@@ -198,6 +200,17 @@ namespace AblOverlay
             Win.SendMessageW(cbShader, 0x14E, (IntPtr)si, IntPtr.Zero);
             FillDisplays();
             SelectPreset(Cfg.Preset, false);
+        }
+
+        // called by the calibration window: select the new preset (or apply the peaks as Custom if it could not be saved)
+        public static void ApplyCalibrated(string presetName, Dictionary<string, double> peaks)
+        {
+            Win.SendMessageW(cbPreset, 0x14B, IntPtr.Zero, IntPtr.Zero);   // reset list
+            foreach (var p in Presets.All) Win.SendMessageW(cbPreset, 0x143, IntPtr.Zero, p.Name);
+            Win.SendMessageW(cbPreset, 0x143, IntPtr.Zero, Presets.CustomName);
+            if (presetName != null && Presets.Find(presetName) != null) { SelectPreset(presetName, true); return; }
+            foreach (var kv in peaks) { Cfg.Params[kv.Key] = kv.Value; Engine.SetParam(kv.Key, kv.Value); }
+            SelectPreset(Presets.CustomName, false); dirty = true;
         }
 
         static void AddOpt(string t, Func<bool> g, Action<bool> s, bool restart) { opts.Add(new Opt { Text = t, Get = g, Set = s, Restart = restart }); }
@@ -441,6 +454,7 @@ namespace AblOverlay
             else if (id == ID_START) ToggleEngine();
             else if (id == ID_DEBUG) ToggleDebug();
             else if (id == ID_PATTERNS) StartPatterns();
+            else if (id == ID_CALIB) CalibWindow.Open(hMain, Cfg);
             else if (id == ID_FOLDER) Win.ShellExecuteW(IntPtr.Zero, "open", Paths.Base, null, null, 1);
             else if (id >= ID_OPT && id < ID_OPT + opts.Count)
             {

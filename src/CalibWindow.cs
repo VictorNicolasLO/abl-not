@@ -1,0 +1,361 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Threading;
+
+namespace AblOverlay
+{
+    [StructLayout(LayoutKind.Sequential)]
+    unsafe struct PAINTSTRUCT { public IntPtr Hdc; public int Erase; public RECT Paint; public int Restore, IncUpdate; public fixed byte Reserved[32]; }
+
+    static unsafe class G
+    {
+        [DllImport("user32.dll")] public static extern IntPtr BeginPaint(IntPtr h, out PAINTSTRUCT ps);
+        [DllImport("user32.dll")] public static extern bool EndPaint(IntPtr h, ref PAINTSTRUCT ps);
+        [DllImport("user32.dll")] public static extern bool InvalidateRect(IntPtr h, ref RECT r, bool erase);
+        [DllImport("user32.dll")] public static extern IntPtr SetCapture(IntPtr h);
+        [DllImport("user32.dll")] public static extern bool ReleaseCapture();
+        [DllImport("user32.dll")] public static extern int FillRect(IntPtr dc, ref RECT r, IntPtr brush);
+        [DllImport("gdi32.dll")] public static extern IntPtr CreateCompatibleDC(IntPtr dc);
+        [DllImport("gdi32.dll")] public static extern IntPtr CreateCompatibleBitmap(IntPtr dc, int w, int h);
+        [DllImport("gdi32.dll")] public static extern IntPtr SelectObject(IntPtr dc, IntPtr o);
+        [DllImport("gdi32.dll")] public static extern bool DeleteDC(IntPtr dc);
+        [DllImport("gdi32.dll")] public static extern bool DeleteObject(IntPtr o);
+        [DllImport("gdi32.dll")] public static extern bool BitBlt(IntPtr dst, int x, int y, int w, int h, IntPtr src, int sx, int sy, uint rop);
+        [DllImport("gdi32.dll")] public static extern IntPtr CreatePen(int style, int w, uint color);
+        [DllImport("gdi32.dll")] public static extern IntPtr CreateSolidBrush(uint color);
+        [DllImport("gdi32.dll")] public static extern bool Ellipse(IntPtr dc, int l, int t, int r, int b);
+        [DllImport("gdi32.dll")] public static extern bool MoveToEx(IntPtr dc, int x, int y, IntPtr old);
+        [DllImport("gdi32.dll")] public static extern bool LineTo(IntPtr dc, int x, int y);
+        [DllImport("gdi32.dll")] public static extern bool Polyline(IntPtr dc, POINT* pts, int n);
+        [DllImport("gdi32.dll")] public static extern int SetBkMode(IntPtr dc, int mode);
+        [DllImport("gdi32.dll")] public static extern uint SetTextColor(IntPtr dc, uint c);
+        [DllImport("gdi32.dll")] public static extern uint SetTextAlign(IntPtr dc, uint a);
+        [DllImport("gdi32.dll", CharSet = CharSet.Unicode)] public static extern bool TextOutW(IntPtr dc, int x, int y, string s, int n);
+        public static uint Rgb(int r, int g, int b) { return (uint)(r | g << 8 | b << 16); }
+    }
+
+    // Calibration: analyse the phone photos into a 5-point ABL profile, show the curve, drag the points, apply as a new profile.
+    static unsafe class CalibWindow
+    {
+        public static IntPtr Handle;
+        static WndProcD proc = WndProc;
+        static bool registered;
+        static Config cfg;
+
+        const int ID_FOLDER = 9101, ID_REFRESH = 9102, ID_ANCHOR = 9103, ID_ANCHORNITS = 9104, ID_ANALYZE = 9105, ID_VAL = 9110, ID_NOTES = 9120, ID_APPLY = 9130, ID_CLOSE = 9131;
+        const uint WM_DONE = 0x8001;
+        static IntPtr cbFolder, cbAnchor, edAnchor, lblNotes, btnAnalyze, btnApply;
+        static IntPtr[] edVal = new IntPtr[5];
+        static List<string> folders = new List<string>();
+        static double[] vals = new double[5], measured;
+        static double ymaxFix; static int drag = -1; static bool updating;
+        static CalibResult pending;
+        static RECT GR;     // graph rectangle in client coordinates
+
+        public static string CapturesRoot { get { return Path.Combine(Path.GetDirectoryName(Paths.ConfigPath) ?? Paths.Base, "captures"); } }
+
+        static double CurrentPeak(string uni, double def)
+        {
+            if (cfg.Params.TryGetValue(uni, out double v)) return v;
+            var p = Presets.Find(cfg.Preset);
+            if (p != null && p.Values.TryGetValue(uni, out v)) return v;
+            return Presets.All[0].Values.TryGetValue(uni, out v) ? v : def;
+        }
+
+        public static void Open(IntPtr owner, Config c)
+        {
+            if (Handle != IntPtr.Zero) { Native.ShowWindow(Handle, 9); Win.SetForegroundWindow(Handle); return; }
+            cfg = c; measured = null;
+            double[] defs = { 976, 448, 355, 300, 249 };
+            for (int i = 0; i < 5; i++) vals[i] = CurrentPeak("P" + (int)Calib.Windows5[i], defs[i]);
+
+            IntPtr inst = Native.GetModuleHandleW(null);
+            if (!registered)
+            {
+                var wc = new WNDCLASS { Proc = proc, Inst = inst, Class = "AblOverlayCalib", Icon = Gui.IconBig, Cursor = Win.LoadCursorW(IntPtr.Zero, (IntPtr)32512), Brush = (IntPtr)16 };
+                Native.RegisterClassW(ref wc); registered = true;
+            }
+            const uint style = 0x00CA0000 | 0x02000000;   // caption, system menu, minimize box, clip children
+            RECT r = new RECT { L = 0, T = 0, R = Gui.S(724), B = Gui.S(640) };
+            Win.AdjustWindowRectEx(ref r, style, false, 0);
+            Handle = Native.CreateWindowExW(0, "AblOverlayCalib", "abl-not - calibrate the ABL profile", style, unchecked((int)0x80000000), unchecked((int)0x80000000), r.R - r.L, r.B - r.T, owner, IntPtr.Zero, inst, IntPtr.Zero);
+            Win.SendMessageW(Handle, 0x80, (IntPtr)1, Gui.IconBig); Win.SendMessageW(Handle, 0x80, IntPtr.Zero, Gui.IconSmall);
+            Build();
+            Native.ShowWindow(Handle, 5);
+        }
+
+        static void Build()
+        {
+            IntPtr hw = Handle; int y = 14;
+            Gui.Make(hw, "STATIC", "Capture folder", 0, 0, 14, y + 4, 110, 20, 0);
+            cbFolder = Gui.Make(hw, "COMBOBOX", "", 0x3 | 0x200000 | 0x10000, 0, 130, y, 430, 220, ID_FOLDER);
+            Gui.Make(hw, "BUTTON", "Refresh", 0x10000, 0, 574, y - 1, 130, 26, ID_REFRESH);
+            y += 36;
+            Gui.Make(hw, "STATIC", "Known peak of", 0, 0, 14, y + 4, 110, 20, 0);
+            cbAnchor = Gui.Make(hw, "COMBOBOX", "", 0x3 | 0x200000 | 0x10000, 0, 130, y, 80, 200, ID_ANCHOR);
+            foreach (double w in Calib.Windows5) Win.SendMessageW(cbAnchor, 0x143, IntPtr.Zero, w.ToString("0") + " %");
+            Win.SendMessageW(cbAnchor, 0x14E, IntPtr.Zero, IntPtr.Zero);
+            edAnchor = Gui.Make(hw, "EDIT", vals[0].ToString("0", CultureInfo.InvariantCulture), 0x10000 | 0x80, 0x200, 220, y, 70, 24, ID_ANCHORNITS);
+            Gui.Make(hw, "STATIC", "nits  (a value you trust: spec sheet or a review; the photos give the shape, this gives the scale)", 0, 0, 298, y + 4, 270, 34, 0);
+            btnAnalyze = Gui.Make(hw, "BUTTON", "Analyze photos", 0x10000 | 0x1, 0, 574, y - 1, 130, 28, ID_ANALYZE);
+            y += 46;
+            GR = new RECT { L = Gui.S(14), T = Gui.S(y), R = Gui.S(710), B = Gui.S(y + 300) };
+            y += 306;
+            for (int i = 0; i < 5; i++)
+            {
+                int x = 14 + i * 140;
+                Gui.Make(hw, "STATIC", Calib.Windows5[i].ToString("0") + " %", 0, 0, x, y + 4, 40, 20, 0);
+                edVal[i] = Gui.Make(hw, "EDIT", vals[i].ToString("0", CultureInfo.InvariantCulture), 0x10000 | 0x80, 0x200, x + 42, y, 70, 24, ID_VAL + i);
+            }
+            y += 30;
+            Gui.Make(hw, "STATIC", "Drag the points up or down, or type values (peak nits of a white window of that size).", 0, 0, 14, y, 690, 20, 0);
+            y += 24;
+            lblNotes = Gui.Make(hw, "EDIT", "", 0x4 | 0x800 | 0x200000 | 0x40 | 0x10000, 0x200, 14, y, 696, 92, ID_NOTES);
+            Win.SendMessageW(lblNotes, 0xC5, (IntPtr)0x7FFFFFFF, IntPtr.Zero);
+            SetNotes("Take the photos with the phone app first (Patterns... on the PC, then the app). Pick the folder and press 'Analyze photos'. You can also use this window to edit the profile by hand.");
+            y += 100;
+            btnApply = Gui.Make(hw, "BUTTON", "Use as new calibrated profile", 0x10000, 0, 14, y, 250, 32, ID_APPLY);
+            Gui.Make(hw, "BUTTON", "Close", 0x10000, 0, 604, y, 106, 32, ID_CLOSE);
+            FillFolders();
+        }
+
+        static void SetNotes(string s) { Win.SetWindowTextW(lblNotes, s.Replace("\n", "\r\n")); }
+        static string Txt(IntPtr h) { char* b = stackalloc char[128]; int n = Win.GetWindowTextW(h, b, 128); return new string(b, 0, n); }
+
+        static void FillFolders()
+        {
+            folders.Clear(); Win.SendMessageW(cbFolder, 0x14B, IntPtr.Zero, IntPtr.Zero);
+            try
+            {
+                if (Directory.Exists(CapturesRoot))
+                {
+                    var dirs = new List<string>(Directory.GetDirectories(CapturesRoot)); dirs.Sort(); dirs.Reverse();
+                    foreach (var d in dirs) { folders.Add(d); Win.SendMessageW(cbFolder, 0x143, IntPtr.Zero, Path.GetFileName(d) + "  (" + Directory.GetFiles(d, "*.dng").Length + " photos)"); }
+                }
+            }
+            catch { }
+            if (folders.Count > 0) Win.SendMessageW(cbFolder, 0x14E, IntPtr.Zero, IntPtr.Zero);
+        }
+
+        static void Analyze()
+        {
+            int fi = (int)Win.SendMessageW(cbFolder, 0x147, IntPtr.Zero, IntPtr.Zero);
+            if (fi < 0 || fi >= folders.Count) { SetNotes("No capture folder yet. Run the phone app first: captures are saved in\n" + CapturesRoot); return; }
+            if (!double.TryParse(Txt(edAnchor).Trim().Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out double an) || an < 20 || an > 10000) { SetNotes("Enter the known peak (nits) of the chosen window, e.g. 976."); return; }
+            int ai = (int)Win.SendMessageW(cbAnchor, 0x147, IntPtr.Zero, IntPtr.Zero); if (ai < 0) ai = 0;
+            string dir = folders[fi]; double apct = Calib.Windows5[ai];
+            Win.EnableWindow(btnAnalyze, false); SetNotes("Analyzing the photos...");
+            new Thread(() => { var r = Calib.Analyze(dir, apct, an); pending = r; Win.PostMessageW(Handle, WM_DONE, IntPtr.Zero, IntPtr.Zero); }) { IsBackground = true }.Start();
+        }
+
+        static void Done()
+        {
+            Win.EnableWindow(btnAnalyze, true);
+            var r = pending; if (r == null) return;
+            if (r.Error.Length > 0) { SetNotes("Could not analyze: " + r.Error); return; }
+            measured = new double[5];
+            for (int i = 0; i < 5; i++) { vals[i] = Math.Round(r.Points[i].Nits); measured[i] = vals[i]; }
+            // keep the profile non-increasing with window size (measurement noise)
+            for (int i = 1; i < 5; i++) if (vals[i] > vals[i - 1]) vals[i] = vals[i - 1];
+            ShowVals();
+            var sb = new StringBuilder();
+            foreach (var n in r.Notes) sb.AppendLine(n);
+            sb.Append("Check the curve; drag any point that looks wrong, then press 'Use as new calibrated profile'.");
+            SetNotes(sb.ToString()); Redraw();
+        }
+
+        static void ShowVals()
+        {
+            updating = true;
+            for (int i = 0; i < 5; i++) Win.SetWindowTextW(edVal[i], vals[i].ToString("0", CultureInfo.InvariantCulture));
+            updating = false;
+        }
+
+        static void Redraw() { if (Handle != IntPtr.Zero) G.InvalidateRect(Handle, ref GR, false); }
+
+        // ---------------- apply ----------------
+        static void Apply()
+        {
+            double[] e = Curve.Eight(Calib.Windows5, vals);
+            int[] w8 = { 1, 2, 5, 10, 25, 50, 75, 100 };
+            double dp = cfg.Params.TryGetValue("DisplayPeak", out double dpv) ? dpv : 1000;
+            string stamp = DateTime.Now.ToString("yyyyMMdd_HHmmss", CultureInfo.InvariantCulture);
+            string name = "Calibrated " + DateTime.Now.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture);
+            var peaks = new Dictionary<string, double>();
+            for (int i = 0; i < 8; i++) peaks["P" + w8[i]] = Math.Round(e[i]);
+            string note = "Measured with the abl-not phone camera app: 2/10/25/50/100 % windows" + (measured != null ? "" : " (edited by hand)") + "; 1/5/75 % interpolated from the curve.";
+            string path = null;
+            try
+            {
+                Directory.CreateDirectory(Paths.PresetDir);
+                path = Path.Combine(Paths.PresetDir, "calibrated_" + stamp + ".json");
+                var sb = new StringBuilder();
+                sb.Append("{\n  \"name\": \"" + name + "\",\n  \"monitor\": \"" + (cfg.Display ?? "").Replace("\\", "\\\\").Replace("\"", "'") + "\",\n  \"notes\": \"" + note + "\",\n");
+                sb.Append("  \"displayPeak\": " + dp.ToString("0.#", CultureInfo.InvariantCulture) + ",\n  \"peaks\": {\n");
+                for (int i = 0; i < 8; i++) sb.Append("    \"" + w8[i] + "\": " + peaks["P" + w8[i]].ToString("0", CultureInfo.InvariantCulture) + (i < 7 ? "," : "") + "\n");
+                sb.Append("  }\n}\n");
+                File.WriteAllText(path, sb.ToString());
+                Presets.Reload();
+            }
+            catch (Exception ex) { Log.Write("Could not save the preset file: " + ex.Message); path = null; }
+            Gui.ApplyCalibrated(path != null ? name : null, peaks);
+            Win.MessageBoxW(Handle, path != null
+                ? "Profile \"" + name + "\" is now selected and active.\n\nSaved as:\n" + path + "\n\n1 % = " + peaks["P1"] + ", 5 % = " + peaks["P5"] + ", 75 % = " + peaks["P75"] + " nits (from the curve)."
+                : "Applied as the Custom profile (the presets folder is not writable, so no file was saved).",
+                "abl-not", 0x40);
+        }
+
+        // ---------------- graph ----------------
+        static double YMax() { double m = 1000; foreach (double v in vals) if (v > m) m = v; if (measured != null) foreach (double v in measured) if (v > m) m = v; return Math.Ceiling(m * 1.12 / 200.0) * 200.0; }
+
+        struct Plot { public int X0, X1, Y0, Y1; public double YMax; }
+        static Plot PlotArea(int rw, int rh, double ymax) { return new Plot { X0 = Gui.S(58), X1 = rw - Gui.S(16), Y0 = Gui.S(22), Y1 = rh - Gui.S(36), YMax = ymax }; }
+        static int PX(Plot p, double pct) { return p.X0 + (int)Math.Round(Math.Log(pct) / Math.Log(100.0) * (p.X1 - p.X0)); }
+        static int PY(Plot p, double v) { return p.Y1 - (int)Math.Round(v / p.YMax * (p.Y1 - p.Y0)); }
+
+        static void Text(IntPtr dc, int x, int y, string s, bool center = false)
+        {
+            G.SetTextAlign(dc, center ? 6u : 0u);   // TA_CENTER | TA_TOP, or left
+            G.TextOutW(dc, x, y, s, s.Length);
+        }
+
+        static void Paint(IntPtr hdc)
+        {
+            int rw = GR.R - GR.L, rh = GR.B - GR.T;
+            IntPtr mem = G.CreateCompatibleDC(hdc), bmp = G.CreateCompatibleBitmap(hdc, rw, rh), oldBmp = G.SelectObject(mem, bmp);
+            IntPtr oldFont = G.SelectObject(mem, Gui.Font);
+            IntPtr white = G.CreateSolidBrush(G.Rgb(255, 255, 255)); RECT full = new RECT { L = 0, T = 0, R = rw, B = rh };
+            G.FillRect(mem, ref full, white);
+            double ymax = drag >= 0 ? ymaxFix : YMax();
+            Plot p = PlotArea(rw, rh, ymax);
+            G.SetBkMode(mem, 1);
+
+            // grid + labels
+            IntPtr grid = G.CreatePen(0, 1, G.Rgb(228, 228, 228)), axis = G.CreatePen(0, 1, G.Rgb(120, 120, 120));
+            IntPtr old = G.SelectObject(mem, grid);
+            G.SetTextColor(mem, G.Rgb(90, 90, 90));
+            for (double v = 0; v <= ymax + 1; v += 200)
+            {
+                int y = PY(p, v); G.MoveToEx(mem, p.X0, y, IntPtr.Zero); G.LineTo(mem, p.X1, y);
+                G.SetTextAlign(mem, 2u | 0u); G.TextOutW(mem, p.X0 - Gui.S(6), y - Gui.S(8), v.ToString("0"), v.ToString("0").Length);
+            }
+            double[] gx = { 1, 2, 5, 10, 25, 50, 100 };
+            foreach (double w in gx)
+            {
+                int x = PX(p, w); G.MoveToEx(mem, x, p.Y0, IntPtr.Zero); G.LineTo(mem, x, p.Y1);
+                Text(mem, x, p.Y1 + Gui.S(5), w.ToString("0") + " %", true);
+            }
+            Text(mem, p.X0, 2, "peak nits");
+            Text(mem, (p.X0 + p.X1) / 2, rh - Gui.S(18), "white window size (% of the screen area)", true);
+            G.SelectObject(mem, axis);
+            G.MoveToEx(mem, p.X0, p.Y0, IntPtr.Zero); G.LineTo(mem, p.X0, p.Y1); G.LineTo(mem, p.X1, p.Y1);
+
+            // curve
+            IntPtr curvePen = G.CreatePen(0, Math.Max(2, Gui.S(2)), G.Rgb(30, 110, 220)); G.SelectObject(mem, curvePen);
+            const int N = 200; POINT* pts = stackalloc POINT[N + 1];
+            for (int i = 0; i <= N; i++)
+            {
+                double pct = Math.Exp(Math.Log(100.0) * i / N);
+                double v = Math.Max(0, Math.Min(ymax, Curve.At(Calib.Windows5, vals, pct)));
+                pts[i].X = PX(p, pct); pts[i].Y = PY(p, v);
+            }
+            G.Polyline(mem, pts, N + 1);
+
+            // measured (ghost) points, then the draggable ones
+            int rad = Gui.S(7);
+            if (measured != null)
+            {
+                IntPtr gp = G.CreatePen(0, 1, G.Rgb(150, 150, 150)); G.SelectObject(mem, gp); IntPtr nb = Win.GetStockObject(5); IntPtr ob = G.SelectObject(mem, nb);
+                for (int i = 0; i < 5; i++) { int x = PX(p, Calib.Windows5[i]), y = PY(p, measured[i]); G.Ellipse(mem, x - rad, y - rad, x + rad, y + rad); }
+                G.SelectObject(mem, ob); G.SelectObject(mem, curvePen); G.DeleteObject(gp);
+            }
+            IntPtr ptBrush = G.CreateSolidBrush(G.Rgb(245, 140, 20)), ptPen = G.CreatePen(0, 1, G.Rgb(150, 70, 0));
+            G.SelectObject(mem, ptPen); IntPtr ob2 = G.SelectObject(mem, ptBrush);
+            G.SetTextColor(mem, G.Rgb(20, 20, 20));
+            for (int i = 0; i < 5; i++)
+            {
+                int x = PX(p, Calib.Windows5[i]), y = PY(p, vals[i]);
+                G.Ellipse(mem, x - rad, y - rad, x + rad, y + rad);
+                Text(mem, x, y - rad - Gui.S(18), vals[i].ToString("0"), true);
+            }
+            G.SelectObject(mem, ob2); G.SelectObject(mem, old);
+
+            G.BitBlt(hdc, GR.L, GR.T, rw, rh, mem, 0, 0, 0x00CC0020);
+            G.SelectObject(mem, oldFont); G.SelectObject(mem, oldBmp);
+            G.DeleteObject(bmp); G.DeleteDC(mem); G.DeleteObject(white); G.DeleteObject(grid); G.DeleteObject(axis); G.DeleteObject(curvePen); G.DeleteObject(ptBrush); G.DeleteObject(ptPen);
+        }
+
+        static int HitPoint(int mx, int my)
+        {
+            int rw = GR.R - GR.L, rh = GR.B - GR.T; Plot p = PlotArea(rw, rh, YMax());
+            int best = -1; double bd = Gui.S(16) * Gui.S(16);
+            for (int i = 0; i < 5; i++)
+            {
+                double dx = mx - GR.L - PX(p, Calib.Windows5[i]), dy = my - GR.T - PY(p, vals[i]);
+                if (dx * dx + dy * dy < bd) { bd = dx * dx + dy * dy; best = i; }
+            }
+            return best;
+        }
+
+        static void DragTo(int my)
+        {
+            int rw = GR.R - GR.L, rh = GR.B - GR.T; Plot p = PlotArea(rw, rh, ymaxFix);
+            double v = ymaxFix * (p.Y1 - (my - GR.T)) / (double)(p.Y1 - p.Y0);
+            double hi = drag > 0 ? vals[drag - 1] : 10000, lo = drag < 4 ? vals[drag + 1] : 20;     // keep it non-increasing
+            v = Math.Round(Math.Max(lo, Math.Min(hi, Math.Max(20, Math.Min(ymaxFix * 1.05, v)))));
+            vals[drag] = v; ShowVals(); Redraw();
+        }
+
+        // ---------------- window ----------------
+        static IntPtr WndProc(IntPtr h, uint m, IntPtr w, IntPtr l)
+        {
+            try
+            {
+                switch (m)
+                {
+                    case 0xF:   // WM_PAINT
+                        {
+                            PAINTSTRUCT ps; IntPtr dc = G.BeginPaint(h, out ps);
+                            Paint(dc); G.EndPaint(h, ref ps); return IntPtr.Zero;
+                        }
+                    case 0x201:   // WM_LBUTTONDOWN
+                        {
+                            int x = (short)((long)l & 0xFFFF), y = (short)(((long)l >> 16) & 0xFFFF);
+                            int i = HitPoint(x, y);
+                            if (i >= 0) { drag = i; ymaxFix = YMax(); G.SetCapture(h); }
+                            return IntPtr.Zero;
+                        }
+                    case 0x200:   // WM_MOUSEMOVE
+                        if (drag >= 0) { int y = (short)(((long)l >> 16) & 0xFFFF); DragTo(y); }
+                        return IntPtr.Zero;
+                    case 0x202:   // WM_LBUTTONUP
+                        if (drag >= 0) { drag = -1; G.ReleaseCapture(); Redraw(); }
+                        return IntPtr.Zero;
+                    case 0x111:   // WM_COMMAND
+                        {
+                            int id = (int)((long)w & 0xFFFF), code = (int)(((long)w >> 16) & 0xFFFF);
+                            if (id == ID_ANALYZE && code == 0) Analyze();
+                            else if (id == ID_REFRESH && code == 0) FillFolders();
+                            else if (id == ID_APPLY && code == 0) Apply();
+                            else if (id == ID_CLOSE && code == 0) Win.DestroyWindow(h);
+                            else if (id >= ID_VAL && id < ID_VAL + 5 && code == 0x300 && !updating)
+                            {
+                                if (double.TryParse(Txt(edVal[id - ID_VAL]).Trim().Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out double v) && v >= 20 && v <= 10000)
+                                { vals[id - ID_VAL] = v; Redraw(); }
+                            }
+                            return IntPtr.Zero;
+                        }
+                    case WM_DONE: Done(); return IntPtr.Zero;
+                    case 0x2:     // WM_DESTROY
+                        Handle = IntPtr.Zero; return IntPtr.Zero;
+                }
+            }
+            catch (Exception e) { Log.Write("Calibration window error: " + e.Message); }
+            return Native.DefWindowProcW(h, m, w, l);
+        }
+    }
+}
