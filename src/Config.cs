@@ -41,6 +41,7 @@ namespace AblOverlay
 
         // --- verify with the compensation on (Calibrate... > Verify): white windows at several brightness levels ---
         public string VerifyLevels { get; set; } = "60, 120, 200";               // nits of the white windows
+        public int PatternColor { get; set; } = 0;   // 0 white, 1 red, 2 green, 3 blue
         public string VerifyWindows { get; set; } = "";                          // "" = automatic subset of the profile windows
 
         public bool PhoneServer { get; set; } = true;                            // let the phone camera app connect while the patterns are open

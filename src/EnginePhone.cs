@@ -56,7 +56,7 @@ namespace AblOverlay
             try
             {
                 Directory.CreateDirectory(CaptureDir);
-                if (PatVerify) WriteSession(cfg, wins, lvls);
+                if (PatVerify || PatColor != 0) WriteSession(cfg, wins, lvls);
                 phoneSrv = new TcpListener(IPAddress.Any, port); phoneSrv.Start();
             }
             catch (Exception e) { Log.Write("Phone server could not start on port " + port + ": " + e.Message); PhoneUrl = ""; phoneSrv = null; return; }
@@ -124,7 +124,7 @@ namespace AblOverlay
                 for (int i = 0; i < wins.Count; i++) scenes.Add(new Dictionary<string, double> { ["pct"] = wins[i], ["level"] = lvls[i] });
                 var doc = new Dictionary<string, object>
                 {
-                    ["mode"] = "verify", ["time"] = DateTime.Now.ToString("s"), ["lutMode"] = cfg.Mode == 1, ["shader"] = cfg.Shader,
+                    ["mode"] = PatVerify ? "verify" : "color", ["color"] = PatColorNames[PatColor], ["time"] = DateTime.Now.ToString("s"), ["lutMode"] = cfg.Mode == 1, ["shader"] = cfg.Shader,
                     ["windows"] = prof, ["params"] = pars, ["scenes"] = scenes
                 };
                 File.WriteAllText(Path.Combine(CaptureDir, "session.json"), System.Text.Json.JsonSerializer.Serialize(doc, new System.Text.Json.JsonSerializerOptions { WriteIndented = true }));
@@ -143,6 +143,7 @@ namespace AblOverlay
             sb.Append("],\"levels\":[");
             for (int i = 0; i < patLvls.Count; i++) { if (i > 0) sb.Append(','); sb.Append(patLvls[i].ToString(CultureInfo.InvariantCulture)); }
             sb.Append("],\"verify\":").Append(PatVerify ? "true" : "false");
+            sb.Append(",\"color\":\"").Append(PatColorNames[Math.Max(0, Math.Min(3, PatColor))]).Append("\"");
             sb.Append(",\"files\":").Append(PhoneFiles).Append('}');
             return sb.ToString();
         }

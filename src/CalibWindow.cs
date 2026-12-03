@@ -46,9 +46,9 @@ namespace AblOverlay
         static bool registered;
         static Config cfg;
 
-        const int ID_FOLDER = 9101, ID_REFRESH = 9102, ID_ANCHOR = 9103, ID_ANCHORNITS = 9104, ID_ANALYZE = 9105, ID_VAL = 9200, ID_NOTES = 9120, ID_APPLY = 9130, ID_CLOSE = 9131, ID_PATS = 9140, ID_PATSTATUS = 9141, ID_VERIFY = 9142, ID_VLEVELS = 9143, ID_VWINS = 9144;
+        const int ID_FOLDER = 9101, ID_REFRESH = 9102, ID_ANCHOR = 9103, ID_ANCHORNITS = 9104, ID_ANALYZE = 9105, ID_VAL = 9200, ID_NOTES = 9120, ID_APPLY = 9130, ID_CLOSE = 9131, ID_PATS = 9140, ID_PATSTATUS = 9141, ID_VERIFY = 9142, ID_VLEVELS = 9143, ID_VWINS = 9144, ID_PCOLOR = 9145;
         const uint WM_DONE = 0x8001;
-        static IntPtr btnPats, btnVerify, edVLevels, edVWins, lblPats, cbFolder, cbAnchor, edAnchor, lblNotes, btnAnalyze, btnApply;
+        static IntPtr cbColor, btnPats, btnVerify, edVLevels, edVWins, lblPats, cbFolder, cbAnchor, edAnchor, lblNotes, btnAnalyze, btnApply;
         static IntPtr[] edVal = new IntPtr[10];
         static double xmin = 1; static int WW = 724; static IntPtr ownerH; static double[] carryWin, carryVals, carryMeasured; static string carryNotes;
         static List<string> folders = new List<string>();
@@ -110,7 +110,11 @@ namespace AblOverlay
             IntPtr hw = Handle; int y = 14; WW = Profile.WinWidth(N);
             Gui.Make(hw, "STATIC", "1. Photos", 0, 0, 14, y + 4, 110, 20, 0);
             btnPats = Gui.Make(hw, "BUTTON", Engine.PatRunning ? "Stop test patterns" : "Start test patterns", 0x10000, 0, 130, y - 1, 170, 28, ID_PATS);
-            lblPats = Gui.Make(hw, "STATIC", "Shows the " + N + " window sizes full screen; open the phone app and point it at the monitor.", 0, 0, 310, y + 1, 400, 34, ID_PATSTATUS);
+            lblPats = Gui.Make(hw, "STATIC", "Shows the " + N + " window sizes full screen; open the phone app and point it at the monitor.", 0, 0, 310, y + 1, WW - 310 - 200, 34, ID_PATSTATUS);
+            Gui.Make(hw, "STATIC", "color", 0, 0, WW - 186, y + 4, 40, 20, 0);
+            cbColor = Gui.Make(hw, "COMBOBOX", "", 0x3 | 0x200000 | 0x10000, 0, WW - 142, y, 130, 140, ID_PCOLOR);
+            foreach (var cn in new[] { "White", "Red", "Green", "Blue" }) Win.SendMessageW(cbColor, 0x143, IntPtr.Zero, cn);
+            Win.SendMessageW(cbColor, 0x14E, (IntPtr)Math.Max(0, Math.Min(3, cfg.PatternColor)), IntPtr.Zero);
             y += 40;
             btnVerify = Gui.Make(hw, "BUTTON", Engine.PatRunning && Engine.PatVerify ? "Stop verify patterns" : "Start verify patterns", 0x10000, 0, 130, y - 1, 170, 28, ID_VERIFY);
             Gui.Make(hw, "STATIC", "Verify with the compensation ON (start the overlay / LUT first)", 0, 0, 14, y + 1, 112, 34, 0);
@@ -391,6 +395,7 @@ namespace AblOverlay
                         {
                             int id = (int)((long)w & 0xFFFF), code = (int)(((long)w >> 16) & 0xFFFF);
                             if (id == ID_PATS && code == 0) { Gui.StartPatterns(); lastBtn = ""; UpdatePats(); }
+                            else if (id == ID_PCOLOR && code == 1) { int ci = (int)Win.SendMessageW(cbColor, 0x147, IntPtr.Zero, IntPtr.Zero); cfg.PatternColor = Math.Max(0, ci); Gui.MarkDirty(); }
                             else if (id == ID_VERIFY && code == 0) { Gui.StartVerify(); lastVb = ""; UpdatePats(); }
                             else if (id == ID_VLEVELS && code == 0x300) { cfg.VerifyLevels = Txt(edVLevels); Gui.MarkDirty(); }
                             else if (id == ID_VWINS && code == 0x300) { cfg.VerifyWindows = Txt(edVWins); Gui.MarkDirty(); }

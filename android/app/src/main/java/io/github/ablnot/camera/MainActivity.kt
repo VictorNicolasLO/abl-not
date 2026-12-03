@@ -232,6 +232,7 @@ class MainActivity : Activity() {
         val wins = st.getJSONArray("windows")
         val lvls = st.optJSONArray("levels")            // verify runs: brightness (nits) of each scene
         val verify = st.optBoolean("verify", false)
+        val color = st.optString("color", "white")      // white / red / green / blue: channel the test windows drive
         val iso = r.minIso
         var exp = snap(1_000_000L, r)          // 1/1000 s first guess, refined per window
         var longest = exp
@@ -268,20 +269,21 @@ class MainActivity : Activity() {
             if (exp > longest) longest = exp
             pc.cmd("black")
             say("Window $pctS %: sending ${(fin.dng!!.size / 1024)} KB...")
-            val name = String.format(Locale.US, "w%02d_%s%s.dng", i, pctS.replace('.', 'p'), if (verify && level > 0) "_L" + level.roundToLong() else "")
-            pc.upload(name, fin.dng!!, meta("window", i, pct, fin, clipped, delay, level, verify))
+            val name = String.format(Locale.US, "w%02d_%s%s.dng", i, pctS.replace('.', 'p'), (if (verify && level > 0) "_L" + level.roundToLong() else "") + (if (color != "white") "_" + color else ""))
+            pc.upload(name, fin.dng!!, meta("window", i, pct, fin, clipped, delay, level, verify, color))
         }
         if (stopReq) { say("Stopped."); return }
         // dark frame: black screen, same ISO, longest exposure used
         say("Dark frame...")
         pc.cmd("black"); Thread.sleep(2000)
         val d = r.capture(longest, iso, true) ?: throw RuntimeException("Capture failed")
-        pc.upload("black.dng", d.dng!!, meta("black", -1, 0.0, d, false, 0, 0.0, verify))
+        pc.upload("black.dng", d.dng!!, meta("black", -1, 0.0, d, false, 0, 0.0, verify, color))
         pc.cmd("restart")
         say("Done: ${n + 1} photos sent to the PC (captures folder next to abl-not.json). Close the Patterns window on the PC.")
     }
 
-    private fun meta(kind: String, i: Int, pct: Double, s: Shot, clipped: Boolean, delayMs: Long, level: Double = 0.0, verify: Boolean = false): Map<String, String> = mapOf(
+    private fun meta(kind: String, i: Int, pct: Double, s: Shot, clipped: Boolean, delayMs: Long, level: Double = 0.0, verify: Boolean = false, color: String = "white"): Map<String, String> = mapOf(
+        "Color" to color,
         "Level" to String.format(Locale.US, "%.1f", level),
         "Verify" to verify.toString(),
         "Kind" to kind,

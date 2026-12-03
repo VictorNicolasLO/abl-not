@@ -212,7 +212,7 @@ namespace AblOverlay
         // scene of one level shows the same brightness, whatever the window size. out/expected = R(mean) tells how far the lift is off;
         // the allowed-peak curve is corrected by R and the profile points are re-derived (extra points are inserted where the
         // corrected curve bends more than the points can follow).
-        public static bool IsVerifyFolder(string dir) { try { return File.Exists(Path.Combine(dir, "session.json")); } catch { return false; } }
+        public static bool IsVerifyFolder(string dir) { try { string f = Path.Combine(dir, "session.json"); return File.Exists(f) && File.ReadAllText(f).Replace(" ", "").Contains("\"mode\":\"verify\""); } catch { return false; } }
 
         public static CalibResult Verify(string dir, int maxPoints)
         {

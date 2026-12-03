@@ -20,6 +20,8 @@ namespace AblOverlay
         public static volatile bool PatAuto;
         public static volatile bool PatVerify;             // verify run: the overlay / LUT stays on and the windows are drawn beneath it
         public static double PatWindowPct, PatLevelNits;
+        public static volatile int PatColor;               // 0 white, 1 red, 2 green, 3 blue: channel the test windows drive (same drive value as a white window of that level)
+        public static readonly string[] PatColorNames = { "white", "red", "green", "blue" };
         static volatile bool patQuit; static volatile int patCmd; // 1 next, 2 prev, 3 auto toggle, 4 black toggle, 5 restart
         static Thread patThread;
 
@@ -41,7 +43,7 @@ namespace AblOverlay
         public static void StartPatterns(Config cfg, bool resumeOverlay, bool verify = false)
         {
             if (PatRunning) return;
-            PatVerify = verify;
+            PatVerify = verify; PatColor = Math.Max(0, Math.Min(3, cfg.PatternColor));
             Quit = false;   // Engine.Stop() (called just before, to free the display) leaves Quit set, which would end the pattern loop at once
             patQuit = false; patCmd = 0; PatRunning = true; PatStatus = "Starting patterns...";
             var c = cfg;
@@ -93,6 +95,9 @@ float4 main(float4 pos : SV_Position) : SV_Target
 {
     float2 q = pos.xy;
     float v = (q.x >= rect.x && q.x < rect.z && q.y >= rect.y && q.y < rect.w) ? p.x : 0.0;
+    int ch = (int)p.w;   // 0 white, 1 red, 2 green, 3 blue: which channels the window drives
+    float3 win = float3(v, v, v);
+    if (ch == 1) win = float3(v, 0, 0); else if (ch == 2) win = float3(0, v, 0); else if (ch == 3) win = float3(0, 0, v);
     int bits = (int)p.z;
     [unroll] for (int i = 0; i < 5; i++)
     {
@@ -100,10 +105,10 @@ float4 main(float4 pos : SV_Position) : SV_Target
         if (q.x >= x0 && q.x < x0 + m.y && q.y >= y0 && q.y < y0 + m.y)
         {
             bool on = (i == 0) || (((bits >> (i - 1)) & 1) != 0);
-            v = on ? p.y : 0.0;
+            v = on ? p.y : 0.0; win = float3(v, v, v);
         }
     }
-    return float4(v, v, v, 1.0);
+    return float4(win, 1.0);
 }";
 
         static void RunPatterns(Config cfg)
@@ -225,7 +230,7 @@ float4 main(float4 pos : SV_Position) : SV_Target
                     float rw = (float)Math.Round(W * s), rh = (float)Math.Round(H * s);
                     float x0 = (float)Math.Floor((W - rw) / 2), y0 = (float)Math.Floor((H - rh) / 2);
                     cb[0] = black ? 0 : x0; cb[1] = black ? 0 : y0; cb[2] = black ? 0 : x0 + rw; cb[3] = black ? 0 : y0 + rh;
-                    PatLevelNits = lvls[idx]; cb[4] = (float)(lvls[idx] / 80.0); cb[5] = mk; cb[6] = black ? 15 : (idx & 15); cb[7] = 0;
+                    PatLevelNits = lvls[idx]; cb[4] = (float)(lvls[idx] / 80.0); cb[5] = mk; cb[6] = black ? 15 : (idx & 15); cb[7] = PatColor;
                     cb[8] = H; cb[9] = msz; cb[10] = mgap; cb[11] = mx0;
                     ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, uint, void*, void*, uint, uint, void>)Com.S(ctx, 48))(ctx, cbuf, 0, null, cb, 0, 0);
                     IntPtr r = rtv;
