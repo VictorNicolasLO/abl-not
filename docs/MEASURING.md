@@ -69,3 +69,11 @@ By default every shader has its own built-in profile (8 points; the Classic shad
 - *Built-in* goes back to each shader's own points.
 
 Measuring: with custom points, the test patterns show exactly those windows, so the phone app photographs them all (about 25 s per window: 20 points = 8 to 9 minutes). In *Calibrate...* only the largest window is mandatory, plus at least 4 photographed windows: windows you skip are taken from the curve through the measured ones. More points than about 12 only help when your photos are good (noise is around 3 to 5 percent), so 10 is the sensible default and 15/20 are for experiments.
+
+## Verify and refine (compensation on)
+
+After calibrating, start the overlay (or LUT mode), open **Calibrate** and press **Start verify patterns**. The PC shows white windows of several sizes at several brightness levels (levels and window sizes are editable next to the button; defaults 60/120/200 nits and a spread of your profile's windows). Photograph them with the phone app exactly as for calibration (RAW, manual), then pick the verify folder and press **Analyze**.
+
+The analyzer compares each scene with the smallest window of the same level (which should show the true level). Where the compensation does not hold the brightness, it corrects the profile and, where the curve cannot follow the corrected shape, inserts extra points (adaptive, up to 128). Press **Use as new calibrated profile** and repeat until the largest deviation is small.
+
+Assumptions: mean-brightness estimation mode, low-level lift roughly linear, small glare bias on large windows.

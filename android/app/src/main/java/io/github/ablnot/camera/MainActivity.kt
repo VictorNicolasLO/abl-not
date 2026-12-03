@@ -182,9 +182,14 @@ class MainActivity : Activity() {
             if (addr.isNotEmpty()) {
                 try {
                     val pc = client
-                    val wins = pc.state().getJSONArray("windows")
-                    var best = 0; var bd = Double.MAX_VALUE
-                    for (i in 0 until wins.length()) { val d = Math.abs(wins.getDouble(i) - 25.0); if (d < bd) { bd = d; best = i } }
+                    val stt = pc.state()
+                    val wins = stt.getJSONArray("windows")
+                    val lv = stt.optJSONArray("levels")
+                    var best = 0; var bd = Double.MAX_VALUE; var bl = -1.0
+                    for (i in 0 until wins.length()) {
+                        val d = Math.abs(wins.getDouble(i) - 25.0); val l = lv?.optDouble(i, 0.0) ?: 0.0
+                        if (d < bd - 1e-9 || (Math.abs(d - bd) <= 1e-9 && l > bl)) { bd = d; best = i; bl = l }   // closest to 25 %, then the brightest level
+                    }
                     pc.gotoWindow(best)
                 } catch (e: Exception) { say("PC not reachable ($addr): ${e.message}. Focusing without a pattern.") }
             }
@@ -225,6 +230,8 @@ class MainActivity : Activity() {
         val st = pc.state()
         val n = st.getInt("count")
         val wins = st.getJSONArray("windows")
+        val lvls = st.optJSONArray("levels")            // verify runs: brightness (nits) of each scene
+        val verify = st.optBoolean("verify", false)
         val iso = r.minIso
         var exp = snap(1_000_000L, r)          // 1/1000 s first guess, refined per window
         var longest = exp
@@ -232,7 +239,9 @@ class MainActivity : Activity() {
             if (stopReq) { say("Stopped."); return }
             val pct = wins.getDouble(i)
             val pctS = String.format(Locale.US, "%.2f", pct)
-            say("Window $pctS % (${i + 1}/$n): black, then pattern...")
+            val level = lvls?.optDouble(i, 0.0) ?: 0.0
+            val lvTxt = if (verify && level > 0) " at ${level.roundToLong()} nits" else ""
+            say("Window $pctS %$lvTxt (${i + 1}/$n): black, then pattern...")
             pc.cmd("black"); Thread.sleep(3000)
             pc.gotoWindow(i)
             var tries = 0
@@ -259,20 +268,22 @@ class MainActivity : Activity() {
             if (exp > longest) longest = exp
             pc.cmd("black")
             say("Window $pctS %: sending ${(fin.dng!!.size / 1024)} KB...")
-            val name = String.format(Locale.US, "w%02d_%s.dng", i, pctS.replace('.', 'p'))
-            pc.upload(name, fin.dng!!, meta("window", i, pct, fin, clipped, delay))
+            val name = String.format(Locale.US, "w%02d_%s%s.dng", i, pctS.replace('.', 'p'), if (verify && level > 0) "_L" + level.roundToLong() else "")
+            pc.upload(name, fin.dng!!, meta("window", i, pct, fin, clipped, delay, level, verify))
         }
         if (stopReq) { say("Stopped."); return }
         // dark frame: black screen, same ISO, longest exposure used
         say("Dark frame...")
         pc.cmd("black"); Thread.sleep(2000)
         val d = r.capture(longest, iso, true) ?: throw RuntimeException("Capture failed")
-        pc.upload("black.dng", d.dng!!, meta("black", -1, 0.0, d, false, 0))
+        pc.upload("black.dng", d.dng!!, meta("black", -1, 0.0, d, false, 0, 0.0, verify))
         pc.cmd("restart")
         say("Done: ${n + 1} photos sent to the PC (captures folder next to abl-not.json). Close the Patterns window on the PC.")
     }
 
-    private fun meta(kind: String, i: Int, pct: Double, s: Shot, clipped: Boolean, delayMs: Long): Map<String, String> = mapOf(
+    private fun meta(kind: String, i: Int, pct: Double, s: Shot, clipped: Boolean, delayMs: Long, level: Double = 0.0, verify: Boolean = false): Map<String, String> = mapOf(
+        "Level" to String.format(Locale.US, "%.1f", level),
+        "Verify" to verify.toString(),
         "Kind" to kind,
         "Index" to i.toString(),
         "Pct" to String.format(Locale.US, "%.3f", pct),

@@ -22,7 +22,7 @@ namespace AblOverlay
         public static volatile bool PhoneConnected;           // a phone has authenticated
         public const int DiscoveryPort = 8766;                // UDP: the phone app broadcasts "ABLNOT?" and gets "ABLNOT1 <port> <pc name>"
         static UdpClient phoneUdp; static Thread udpThread; static int badCodes; static long lockUntil;
-        static List<double> patWins = new List<double>();
+        static List<double> patWins = new List<double>(), patLvls = new List<double>();
 
         public static List<string> LocalAddresses()
         {
@@ -45,10 +45,10 @@ namespace AblOverlay
             pref.AddRange(l); return pref;
         }
 
-        static void StartPhoneServer(Config cfg, List<double> wins)
+        static void StartPhoneServer(Config cfg, List<double> wins, List<double> lvls)
         {
             StopPhoneServer();
-            patWins = wins; PhoneFiles = 0; phoneStop = false; PhoneConnected = false; badCodes = 0; lockUntil = 0;
+            patWins = wins; patLvls = lvls; PhoneFiles = 0; phoneStop = false; PhoneConnected = false; badCodes = 0; lockUntil = 0;
             PhoneCode = System.Security.Cryptography.RandomNumberGenerator.GetInt32(10000).ToString("0000");
             string root = Path.Combine(Path.GetDirectoryName(Paths.ConfigPath) ?? Paths.Base, "captures");
             CaptureDir = Path.Combine(root, DateTime.Now.ToString("yyyyMMdd-HHmmss"));
@@ -56,6 +56,7 @@ namespace AblOverlay
             try
             {
                 Directory.CreateDirectory(CaptureDir);
+                if (PatVerify) WriteSession(cfg, wins, lvls);
                 phoneSrv = new TcpListener(IPAddress.Any, port); phoneSrv.Start();
             }
             catch (Exception e) { Log.Write("Phone server could not start on port " + port + ": " + e.Message); PhoneUrl = ""; phoneSrv = null; return; }
@@ -108,6 +109,29 @@ namespace AblOverlay
             phoneSrv = null; PhoneUrl = "";
         }
 
+        // verify runs: what compensation was active (the analysis needs the profile that was in use)
+        static void WriteSession(Config cfg, List<double> wins, List<double> lvls)
+        {
+            try
+            {
+                var prof = Profile.Current(cfg); var vals = Profile.CurveValues(cfg, prof);
+                var pars = new Dictionary<string, double>();
+                string[] names = { "DisplayPeak", "Strength", "ProfileInterp", "TailScale", "MinCurveLike", "CompStrength", "EstimationMode" };
+                double[] defs = { 1000, 1, 0, 1, 120, 1, 0 };
+                for (int i = 0; i < names.Length; i++) pars[names[i]] = cfg.Params.TryGetValue(names[i], out double v) ? v : defs[i];
+                for (int i = 0; i < prof.Length; i++) pars[Profile.Uniform(prof[i])] = vals[i];
+                var scenes = new List<Dictionary<string, double>>();
+                for (int i = 0; i < wins.Count; i++) scenes.Add(new Dictionary<string, double> { ["pct"] = wins[i], ["level"] = lvls[i] });
+                var doc = new Dictionary<string, object>
+                {
+                    ["mode"] = "verify", ["time"] = DateTime.Now.ToString("s"), ["lutMode"] = cfg.Mode == 1, ["shader"] = cfg.Shader,
+                    ["windows"] = prof, ["params"] = pars, ["scenes"] = scenes
+                };
+                File.WriteAllText(Path.Combine(CaptureDir, "session.json"), System.Text.Json.JsonSerializer.Serialize(doc, new System.Text.Json.JsonSerializerOptions { WriteIndented = true }));
+            }
+            catch (Exception e) { Log.Write("Could not write session.json: " + e.Message); }
+        }
+
         static string StateJson()
         {
             var sb = new StringBuilder();
@@ -116,7 +140,10 @@ namespace AblOverlay
             sb.Append(",\"level\":").Append(PatLevelNits.ToString(CultureInfo.InvariantCulture));
             sb.Append(",\"auto\":").Append(PatAuto ? "true" : "false").Append(",\"windows\":[");
             for (int i = 0; i < patWins.Count; i++) { if (i > 0) sb.Append(','); sb.Append(patWins[i].ToString(CultureInfo.InvariantCulture)); }
-            sb.Append("],\"files\":").Append(PhoneFiles).Append('}');
+            sb.Append("],\"levels\":[");
+            for (int i = 0; i < patLvls.Count; i++) { if (i > 0) sb.Append(','); sb.Append(patLvls[i].ToString(CultureInfo.InvariantCulture)); }
+            sb.Append("],\"verify\":").Append(PatVerify ? "true" : "false");
+            sb.Append(",\"files\":").Append(PhoneFiles).Append('}');
             return sb.ToString();
         }
 

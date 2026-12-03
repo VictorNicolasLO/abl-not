@@ -108,13 +108,15 @@ namespace AblOverlay
         public List<CalibPoint> Points = new List<CalibPoint>();   // the 5 profile points, in window order
         public List<string> Notes = new List<string>();
         public string Error = "";
+        public bool Verify;               // result of a verify run: Points = the refined profile (Measured = the profile that was in use)
+        public double[] Windows;          // verify: the window list of the refined profile (may have more points than before)
     }
 
     public static class Calib
     {
         public static double[] Windows = { 1, 2, 5, 10, 15, 25, 35, 50, 75, 100 };   // the profile windows to analyse (set by the calibrate window)
 
-        class Meta { public string File; public double Pct = -1, ExposureNs, Iso = 1; public bool Black, Clipped; }
+        class Meta { public string File; public double Pct = -1, Level, ExposureNs, Iso = 1; public bool Black, Clipped; }
 
         static double D(JsonElement r, string k, double d)
         {
@@ -146,7 +148,7 @@ namespace AblOverlay
                     using (var doc = JsonDocument.Parse(File.ReadAllText(jf)))
                     {
                         var r = doc.RootElement;
-                        metas.Add(new Meta { File = dng, Pct = D(r, "Pct", -1), ExposureNs = D(r, "ExposureNs", 0), Iso = D(r, "Iso", 1), Black = S(r, "Kind") == "black", Clipped = S(r, "Clipped") == "true" });
+                        metas.Add(new Meta { File = dng, Pct = D(r, "Pct", -1), Level = D(r, "Level", 0), ExposureNs = D(r, "ExposureNs", 0), Iso = D(r, "Iso", 1), Black = S(r, "Kind") == "black", Clipped = S(r, "Clipped") == "true" });
                     }
                 }
                 if (metas.Count == 0) { res.Error = "No photos (.dng + .json) in that folder."; return res; }
@@ -199,6 +201,132 @@ namespace AblOverlay
                 }
                 res.Points = pts;
                 res.Notes.Add(string.Format(CultureInfo.InvariantCulture, "Scaled so the {0:0.#} % window = {1:0.#} nits.", anchor.Pct, anchorNits));
+            }
+            catch (Exception e) { res.Error = e.Message; }
+            return res;
+        }
+
+
+        // ---------------------------------------------------------------------------------------------
+        // Verify run (compensation on): white windows of several sizes at several brightness levels. With a perfect profile every
+        // scene of one level shows the same brightness, whatever the window size. out/expected = R(mean) tells how far the lift is off;
+        // the allowed-peak curve is corrected by R and the profile points are re-derived (extra points are inserted where the
+        // corrected curve bends more than the points can follow).
+        public static bool IsVerifyFolder(string dir) { try { return File.Exists(Path.Combine(dir, "session.json")); } catch { return false; } }
+
+        public static CalibResult Verify(string dir, int maxPoints)
+        {
+            var res = new CalibResult { Verify = true };
+            try
+            {
+                double[] win; var prm = new Dictionary<string, double>();
+                using (var sd = JsonDocument.Parse(File.ReadAllText(Path.Combine(dir, "session.json"))))
+                {
+                    var sr = sd.RootElement; var wl = new List<double>();
+                    foreach (var e in sr.GetProperty("windows").EnumerateArray()) wl.Add(e.GetDouble());
+                    win = wl.ToArray();
+                    foreach (var p in sr.GetProperty("params").EnumerateObject()) prm[p.Name] = p.Value.GetDouble();
+                }
+                Func<Dictionary<string, double>, double[], LutModel> mk = (pp, ww) => new LutModel((n, d) => pp.TryGetValue(n, out double v) ? v : d, ww);
+                var model = mk(prm, win); double Dpk = model.DisplayPeak;
+
+                var metas = new List<Meta>();
+                foreach (var jf in Directory.GetFiles(dir, "*.json"))
+                {
+                    if (Path.GetFileName(jf) == "session.json") continue;
+                    string dng = Path.ChangeExtension(jf, ".dng"); if (!File.Exists(dng)) continue;
+                    using (var doc = JsonDocument.Parse(File.ReadAllText(jf)))
+                    {
+                        var r = doc.RootElement;
+                        metas.Add(new Meta { File = dng, Pct = D(r, "Pct", -1), Level = D(r, "Level", 0), ExposureNs = D(r, "ExposureNs", 0), Iso = D(r, "Iso", 1), Black = S(r, "Kind") == "black", Clipped = S(r, "Clipped") == "true" });
+                    }
+                }
+                Meta dark = null; foreach (var m in metas) if (m.Black) dark = m;
+                RawImage darkImg = dark != null ? DngReader.Read(dark.File) : null;
+
+                // signal (counts per second at ISO 100) of every scene
+                var sc = new List<double[]>();   // pct, level, signal
+                foreach (var m in metas)
+                {
+                    if (m.Black || m.Level <= 0 || m.Pct <= 0) continue;
+                    var img = DngReader.Read(m.File);
+                    int black = img.Black >= 0 ? img.Black : 0, white = img.White > 0 ? img.White : 65535;
+                    Region reg = FindWindow(img, black);
+                    double mean = RegionMean(img, reg, black, white, out double sat);
+                    double darkMean = 0;
+                    if (darkImg != null && darkImg.W == img.W && darkImg.H == img.H)
+                        darkMean = RegionMean(darkImg, reg, darkImg.Black >= 0 ? darkImg.Black : black, white, out double _s) * (m.ExposureNs / Math.Max(dark.ExposureNs, 1));
+                    double sig = Math.Max(mean - darkMean, 1e-6) / (Math.Max(m.ExposureNs, 1) * 1e-9 * Math.Max(m.Iso, 1) / 100.0);
+                    if (m.Clipped || sat > 0.01) { res.Notes.Add(string.Format(CultureInfo.InvariantCulture, "{0:0.##} % at {1:0} nits: clipped, skipped", m.Pct, m.Level)); continue; }
+                    sc.Add(new[] { m.Pct, m.Level, sig });
+                }
+                if (sc.Count < 4) { res.Error = "Too few usable verify photos (" + sc.Count + ")."; return res; }
+
+                // R per scene relative to the smallest window of the same level
+                var pts = new List<double[]>();   // mean nits, R
+                var levels = new SortedSet<double>(); foreach (var s in sc) levels.Add(s[1]);
+                foreach (double L in levels)
+                {
+                    var g = sc.FindAll(s => s[1] == L); if (g.Count < 3) { res.Notes.Add(string.Format(CultureInfo.InvariantCulture, "Level {0:0} nits: only {1} photos, skipped", L, g.Count)); continue; }
+                    g.Sort((a, b) => a[0].CompareTo(b[0])); double s0 = g[0][2];
+                    var line = new StringBuilder(string.Format(CultureInfo.InvariantCulture, "{0,4:0} nits (ref {1:0.##} %):", L, g[0][0]));
+                    foreach (var s in g) { double Rr = s[2] / s0; pts.Add(new[] { s[0] / 100.0 * L, Rr }); line.Append(string.Format(CultureInfo.InvariantCulture, "  {0:0.##}%={1:0.000}", s[0], Rr)); }
+                    res.Notes.Add(line.ToString());
+                }
+                if (pts.Count < 4) { res.Error = "Not enough scenes to compare."; return res; }
+                pts.Sort((a, b) => a[0].CompareTo(b[0]));
+                // merge scenes with nearly the same mean (geometric mean of R)
+                var mm = new List<double>(); var rr = new List<double>();
+                for (int i = 0; i < pts.Count;)
+                {
+                    int j = i; double ls = 0, lm = 0; int n = 0;
+                    while (j < pts.Count && Math.Log(pts[j][0] / pts[i][0]) < 0.1) { ls += Math.Log(Math.Max(pts[j][1], 0.05)); lm += Math.Log(pts[j][0]); n++; j++; }
+                    mm.Add(Math.Exp(lm / n)); rr.Add(Math.Exp(ls / n)); i = j;
+                }
+                if (mm.Count < 3) { res.Error = "Not enough different brightness means to compare."; return res; }
+                double worst = 0; foreach (double v in rr) worst = Math.Max(worst, Math.Abs(v - 1));
+                res.Notes.Add(string.Format(CultureInfo.InvariantCulture, "Largest deviation before: {0:0.0} % (1.000 = the compensation holds the brightness exactly).", worst * 100));
+
+                const double damp = 0.85;
+                Func<double, double> Rm = m =>
+                {
+                    if (m <= mm[0]) return rr[0]; if (m >= mm[mm.Count - 1]) return rr[rr.Count - 1];
+                    return Math.Min(1.6, Math.Max(0.5, Curve.At(mm.ToArray(), rr.ToArray(), m)));
+                };
+                Func<double, double> Cnew = m => Math.Min(Dpk, Math.Max(20, model.ProfileAt(m) * Math.Pow(Rm(m), damp)));
+
+                var ws = new List<double>(win);
+                Func<double, double> oldAt = w => Math.Round(Curve.At(win, model.ProfilePeaks(), w));
+                Func<double, double> solve = w =>
+                {   // the point (w, P) must sit on the corrected curve at its own mean w/100 * P
+                    double P = oldAt(w);
+                    for (int it = 0; it < 60; it++) { double pn = Cnew(w / 100.0 * P); P += 0.5 * (pn - P); }
+                    return P;
+                };
+                var P2 = new List<double>(); foreach (double w in ws) P2.Add(solve(w));
+                // insert points where the point-to-point interpolation cannot follow the corrected curve
+                int added = 0;
+                for (int round = 0; round < 4 && ws.Count < maxPoints; round++)
+                {
+                    var pp = new Dictionary<string, double>(prm); for (int i = 0; i < ws.Count; i++) pp["P" + ws[i].ToString("0.###", CultureInfo.InvariantCulture).Replace('.', 'p')] = P2[i];
+                    var m2 = mk(pp, ws.ToArray()); var add = new List<double>();
+                    for (int i = 0; i + 1 < ws.Count && ws.Count + add.Count < maxPoints; i++)
+                    {
+                        if (ws[i + 1] / ws[i] < 1.2) continue;
+                        double a0 = ws[i] / 100.0 * P2[i], a1 = ws[i + 1] / 100.0 * P2[i + 1], worstRes = 0;
+                        for (int k = 1; k < 8; k++) { double m = a0 * Math.Pow(a1 / a0, k / 8.0); worstRes = Math.Max(worstRes, Math.Abs(m2.ProfileAt(m) / Cnew(m) - 1)); }
+                        if (worstRes > 0.02) add.Add(Math.Round(Math.Sqrt(ws[i] * ws[i + 1]), 2));
+                    }
+                    if (add.Count == 0) break;
+                    foreach (double w in add) if (!ws.Contains(w)) { ws.Add(w); added++; }
+                    ws.Sort(); P2.Clear(); foreach (double w in ws) P2.Add(solve(w));
+                }
+                for (int i = 1; i < P2.Count; i++) if (P2[i] > P2[i - 1]) P2[i] = P2[i - 1];   // non-increasing with window size
+                var before = new double[ws.Count]; for (int i = 0; i < ws.Count; i++) before[i] = oldAt(ws[i]);
+                res.Windows = ws.ToArray();
+                for (int i = 0; i < ws.Count; i++) res.Points.Add(new CalibPoint { Pct = ws[i], Nits = Math.Round(P2[i]), Measured = before[i], Rel = 0, File = "" });
+                res.Notes.Add(added > 0 ? "Added " + added + " profile point" + (added > 1 ? "s" : "") + " where the curve needed more detail (now " + ws.Count + " points)." : "No extra points needed (" + ws.Count + " points).");
+                res.Notes.Add("Orange = refined profile, grey rings = the profile that was in use. Verify again after applying to refine further.");
             }
             catch (Exception e) { res.Error = e.Message; }
             return res;

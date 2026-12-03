@@ -93,6 +93,8 @@ sampler2D sDownHC   { Texture = texDownHC; MinFilter = LINEAR; MagFilter = LINEA
 
 texture2D texStateHC { Width = 1; Height = 1; Format = RGBA32F; };
 sampler2D sStateHC   { Texture = texStateHC; MinFilter = POINT; MagFilter = POINT; MipFilter = POINT; };
+texture2D texCurveLikeHC { Width = 1; Height = 1; Format = R32F; };
+sampler2D sCurveLikeHC   { Texture = texCurveLikeHC; MinFilter = POINT; MagFilter = POINT; MipFilter = POINT; };
 texture2D texPrevHC  { Width = 1; Height = 1; Format = RGBA32F; };
 sampler2D sPrevHC    { Texture = texPrevHC; MinFilter = POINT; MagFilter = POINT; MipFilter = POINT; };
 
@@ -425,7 +427,7 @@ float4 PS_Down(float4 vpos : SV_Position, float2 uv : TEXCOORD) : SV_Target
 {
     // Last frame's allowed peak, used to predict the lifted image when OutputFeedback > 0
     float4 stPrev = tex2Dlod(sStateHC, float4(0.5, 0.5, 0, 0));
-    float  clPrev = GetCurveLike(stPrev);
+    float  clPrev = max(tex2Dlod(sCurveLikeHC, float4(0.5, 0.5, 0, 0)).x, 1.0);   // last frame's value
     float  pkPrev = stPrev.w;
     float3 wp     = float3(WeightR, WeightG, WeightB);
     wp /= max(wp.x + wp.y + wp.z, 1e-4);
@@ -473,6 +475,12 @@ float4 PS_Smooth(float4 vpos : SV_Position, float2 uv : TEXCOORD) : SV_Target
     return r;
 }
 
+// the allowed peak (profile lookup) is evaluated once per frame here, not per output pixel
+float4 PS_CurveLike(float4 vpos : SV_Position, float2 uv : TEXCOORD) : SV_Target
+{
+    return float4(GetCurveLike(tex2Dlod(sStateHC, float4(0.5, 0.5, 0, 0))), 0.0, 0.0, 1.0);
+}
+
 float4 PS_Copy(float4 vpos : SV_Position, float2 uv : TEXCOORD) : SV_Target
 {
     return tex2Dlod(sStateHC, float4(0.5, 0.5, 0, 0));
@@ -490,7 +498,7 @@ float4 PS_Apply(float4 vpos : SV_Position, float2 uv : TEXCOORD) : SV_Target
     float3 c    = tex2Dlod(ReShade::BackBuffer, float4(uv, 0, 0)).rgb;
     float4 st   = tex2Dlod(sStateHC, float4(0.5, 0.5, 0, 0));
     float avg   = st.x;
-    float curveLike = GetCurveLike(st);
+    float curveLike = tex2Dlod(sCurveLikeHC, float4(0.5, 0.5, 0, 0)).x;
     float pkN  = st.w;
 
     float3 nits = ToNits(c);
@@ -568,6 +576,7 @@ technique ABL_HybridClassic
 {
     pass Down   { VertexShader = PostProcessVS; PixelShader = PS_Down;   RenderTarget = texDownHC; }
     pass Smooth { VertexShader = PostProcessVS; PixelShader = PS_Smooth; RenderTarget = texStateHC; }
+    pass CurveLike { VertexShader = PostProcessVS; PixelShader = PS_CurveLike; RenderTarget = texCurveLikeHC; }
     pass Copy   { VertexShader = PostProcessVS; PixelShader = PS_Copy;   RenderTarget = texPrevHC; }
     pass Apply  { VertexShader = PostProcessVS; PixelShader = PS_Apply; }
 }

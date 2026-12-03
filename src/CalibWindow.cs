@@ -46,16 +46,16 @@ namespace AblOverlay
         static bool registered;
         static Config cfg;
 
-        const int ID_FOLDER = 9101, ID_REFRESH = 9102, ID_ANCHOR = 9103, ID_ANCHORNITS = 9104, ID_ANALYZE = 9105, ID_VAL = 9200, ID_NOTES = 9120, ID_APPLY = 9130, ID_CLOSE = 9131, ID_PATS = 9140, ID_PATSTATUS = 9141;
+        const int ID_FOLDER = 9101, ID_REFRESH = 9102, ID_ANCHOR = 9103, ID_ANCHORNITS = 9104, ID_ANALYZE = 9105, ID_VAL = 9200, ID_NOTES = 9120, ID_APPLY = 9130, ID_CLOSE = 9131, ID_PATS = 9140, ID_PATSTATUS = 9141, ID_VERIFY = 9142, ID_VLEVELS = 9143, ID_VWINS = 9144;
         const uint WM_DONE = 0x8001;
-        static IntPtr btnPats, lblPats, cbFolder, cbAnchor, edAnchor, lblNotes, btnAnalyze, btnApply;
+        static IntPtr btnPats, btnVerify, edVLevels, edVWins, lblPats, cbFolder, cbAnchor, edAnchor, lblNotes, btnAnalyze, btnApply;
         static IntPtr[] edVal = new IntPtr[10];
-        static double xmin = 1;
+        static double xmin = 1; static int WW = 724; static IntPtr ownerH; static double[] carryWin, carryVals, carryMeasured; static string carryNotes;
         static List<string> folders = new List<string>();
         static int N = 10;
         static double[] vals = new double[10], measured;
         static double ymaxFix; static int drag = -1; static bool updating;
-        static CalibResult pending;
+        static CalibResult pending; static bool lastVerify;
         static RECT GR;     // graph rectangle in client coordinates
 
         public static string CapturesRoot { get { return Path.Combine(Path.GetDirectoryName(Paths.ConfigPath) ?? Paths.Base, "captures"); } }
@@ -71,9 +71,10 @@ namespace AblOverlay
         public static void Open(IntPtr owner, Config c)
         {
             if (Handle != IntPtr.Zero) { Native.ShowWindow(Handle, 9); Win.SetForegroundWindow(Handle); return; }
-            cfg = c; measured = null;
-            Calib.Windows = Profile.Active(cfg) ?? Profile.T10;
-            N = Calib.Windows.Length; edVal = new IntPtr[N]; vals = Profile.CurveValues(cfg, Calib.Windows);
+            cfg = c; measured = carryMeasured; carryMeasured = null;
+            ownerH = owner;
+            Calib.Windows = carryWin ?? Profile.Active(cfg) ?? Profile.T10;
+            N = Calib.Windows.Length; edVal = new IntPtr[N]; vals = carryVals ?? Profile.CurveValues(cfg, Calib.Windows);
             xmin = Math.Min(1.0, Calib.Windows[0]);
 
             IntPtr inst = Native.GetModuleHandleW(null);
@@ -83,7 +84,7 @@ namespace AblOverlay
                 Native.RegisterClassW(ref wc); registered = true;
             }
             const uint style = 0x00CA0000 | 0x02000000;   // caption, system menu, minimize box, clip children
-            RECT r = new RECT { L = 0, T = 0, R = Gui.S(724), B = Gui.S(676 + 30 * ((N + 4) / 5)) };
+            RECT r = new RECT { L = 0, T = 0, R = Gui.S(Profile.WinWidth(N)), B = Gui.S(720 + 30 * Profile.Rows(N)) };
             Win.AdjustWindowRectEx(ref r, style, false, 0);
             Handle = Native.CreateWindowExW(0, "AblOverlayCalib", "abl-not - calibrate the ABL profile", style, unchecked((int)0x80000000), unchecked((int)0x80000000), r.R - r.L, r.B - r.T, owner, IntPtr.Zero, inst, IntPtr.Zero);
             Win.SendMessageW(Handle, 0x80, (IntPtr)1, Gui.IconBig); Win.SendMessageW(Handle, 0x80, IntPtr.Zero, Gui.IconSmall);
@@ -95,23 +96,32 @@ namespace AblOverlay
         static void UpdatePats()
         {
             bool run = Engine.PatRunning;
-            string bt = run ? "Stop test patterns" : "Start test patterns";
+            string bt = run && !Engine.PatVerify ? "Stop test patterns" : "Start test patterns";
             if (bt != lastBtn) { lastBtn = bt; Win.SetWindowTextW(btnPats, bt); }
-            string st = run ? (Engine.PatStatus + (Engine.PhoneConnected ? "  |  phone connected, " + Engine.PhoneFiles + " photos" : "  |  waiting for the phone")) : (Engine.Status.StartsWith("Error") ? Engine.Status : "Shows the " + N + " window sizes full screen; open the phone app and point it at the monitor.");
+            string st = run ? ((Engine.PatVerify ? "VERIFY | " : "") + Engine.PatStatus + (Engine.PhoneConnected ? "  |  phone connected, " + Engine.PhoneFiles + " photos" : "  |  waiting for the phone")) : (Engine.Status.StartsWith("Error") ? Engine.Status : "Shows the " + N + " window sizes full screen; open the phone app and point it at the monitor.");
             if (st != lastSt) { lastSt = st; Win.SetWindowTextW(lblPats, st); }
+            string vb = run && Engine.PatVerify ? "Stop verify patterns" : "Start verify patterns";
+            if (vb != lastVb) { lastVb = vb; Win.SetWindowTextW(btnVerify, vb); }
         }
-        static string lastBtn = "", lastSt = "";
+        static string lastBtn = "", lastSt = "", lastVb = "";
 
         static void Build()
         {
-            IntPtr hw = Handle; int y = 14;
+            IntPtr hw = Handle; int y = 14; WW = Profile.WinWidth(N);
             Gui.Make(hw, "STATIC", "1. Photos", 0, 0, 14, y + 4, 110, 20, 0);
             btnPats = Gui.Make(hw, "BUTTON", Engine.PatRunning ? "Stop test patterns" : "Start test patterns", 0x10000, 0, 130, y - 1, 170, 28, ID_PATS);
             lblPats = Gui.Make(hw, "STATIC", "Shows the " + N + " window sizes full screen; open the phone app and point it at the monitor.", 0, 0, 310, y + 1, 400, 34, ID_PATSTATUS);
+            y += 40;
+            btnVerify = Gui.Make(hw, "BUTTON", Engine.PatRunning && Engine.PatVerify ? "Stop verify patterns" : "Start verify patterns", 0x10000, 0, 130, y - 1, 170, 28, ID_VERIFY);
+            Gui.Make(hw, "STATIC", "Verify with the compensation ON (start the overlay / LUT first)", 0, 0, 14, y + 1, 112, 34, 0);
+            Gui.Make(hw, "STATIC", "levels (nits)", 0, 0, 310, y + 4, 76, 20, 0);
+            edVLevels = Gui.Make(hw, "EDIT", cfg.VerifyLevels ?? "", 0x10000 | 0x80, 0x200, 388, y, 110, 24, ID_VLEVELS);
+            Gui.Make(hw, "STATIC", "windows (%)", 0, 0, 508, y + 4, 70, 20, 0);
+            edVWins = Gui.Make(hw, "EDIT", cfg.VerifyWindows ?? "", 0x10000 | 0x80, 0x200, 580, y, WW - 594, 24, ID_VWINS);
             y += 44;
             Gui.Make(hw, "STATIC", "Capture folder", 0, 0, 14, y + 4, 110, 20, 0);
-            cbFolder = Gui.Make(hw, "COMBOBOX", "", 0x3 | 0x200000 | 0x10000, 0, 130, y, 430, 220, ID_FOLDER);
-            Gui.Make(hw, "BUTTON", "Refresh", 0x10000, 0, 574, y - 1, 130, 26, ID_REFRESH);
+            cbFolder = Gui.Make(hw, "COMBOBOX", "", 0x3 | 0x200000 | 0x10000, 0, 130, y, WW - 294, 220, ID_FOLDER);
+            Gui.Make(hw, "BUTTON", "Refresh", 0x10000, 0, WW - 150, y - 1, 130, 26, ID_REFRESH);
             y += 36;
             Gui.Make(hw, "STATIC", "Known peak of", 0, 0, 14, y + 4, 110, 20, 0);
             cbAnchor = Gui.Make(hw, "COMBOBOX", "", 0x3 | 0x200000 | 0x10000, 0, 130, y, 80, 200, ID_ANCHOR);
@@ -120,26 +130,28 @@ namespace AblOverlay
             Win.SendMessageW(cbAnchor, 0x14E, (IntPtr)ai0, IntPtr.Zero);
             edAnchor = Gui.Make(hw, "EDIT", vals[ai0].ToString("0", CultureInfo.InvariantCulture), 0x10000 | 0x80, 0x200, 220, y, 70, 24, ID_ANCHORNITS);
             Gui.Make(hw, "STATIC", "nits  (a value you trust: spec sheet or a review; the photos give the shape, this gives the scale)", 0, 0, 298, y + 4, 270, 34, 0);
-            btnAnalyze = Gui.Make(hw, "BUTTON", "Analyze photos", 0x10000 | 0x1, 0, 574, y - 1, 130, 28, ID_ANALYZE);
+            btnAnalyze = Gui.Make(hw, "BUTTON", "Analyze photos", 0x10000 | 0x1, 0, WW - 150, y - 1, 130, 28, ID_ANALYZE);
             y += 46;
-            GR = new RECT { L = Gui.S(14), T = Gui.S(y), R = Gui.S(710), B = Gui.S(y + 300) };
+            GR = new RECT { L = Gui.S(14), T = Gui.S(y), R = Gui.S(WW - 14), B = Gui.S(y + 300) };
             y += 306;
             for (int i = 0; i < N; i++)
             {
-                int x = 14 + (i % 5) * 140, yy = y + (i / 5) * 30;
+                int cc = Profile.Cols(N); int x = 14 + (i % cc) * 140, yy = y + (i / cc) * 30;
                 Gui.Make(hw, "STATIC", Calib.Windows[i].ToString("0.##", CultureInfo.InvariantCulture) + " %", 0, 0, x, yy + 4, 40, 20, 0);
                 edVal[i] = Gui.Make(hw, "EDIT", vals[i].ToString("0", CultureInfo.InvariantCulture), 0x10000 | 0x80, 0x200, x + 42, yy, 70, 24, ID_VAL + i);
             }
-            y += 30 * ((N + 4) / 5);
-            Gui.Make(hw, "STATIC", "Drag the points up or down, or type values (peak nits of a white window of that size).", 0, 0, 14, y, 690, 20, 0);
+            y += 30 * Profile.Rows(N);
+            Gui.Make(hw, "STATIC", "Drag the points up or down, or type values (peak nits of a white window of that size).", 0, 0, 14, y, WW - 34, 20, 0);
             y += 24;
-            lblNotes = Gui.Make(hw, "EDIT", "", 0x4 | 0x800 | 0x200000 | 0x40 | 0x10000, 0x200, 14, y, 696, 92, ID_NOTES);
+            lblNotes = Gui.Make(hw, "EDIT", "", 0x4 | 0x800 | 0x200000 | 0x40 | 0x10000, 0x200, 14, y, WW - 28, 92, ID_NOTES);
             Win.SendMessageW(lblNotes, 0xC5, (IntPtr)0x7FFFFFFF, IntPtr.Zero);
             SetNotes("Take the photos with the phone app first ('Start test patterns' in this window, then the phone app). Pick the folder and press 'Analyze photos'. You can also use this window to edit the profile by hand.");
             y += 100;
             btnApply = Gui.Make(hw, "BUTTON", "Use as new calibrated profile", 0x10000, 0, 14, y, 250, 32, ID_APPLY);
-            Gui.Make(hw, "BUTTON", "Close", 0x10000, 0, 604, y, 106, 32, ID_CLOSE);
+            Gui.Make(hw, "BUTTON", "Close", 0x10000, 0, WW - 120, y, 106, 32, ID_CLOSE);
             FillFolders();
+            if (carryNotes != null) { SetNotes(carryNotes); carryNotes = null; }
+            carryWin = null; carryVals = null;
         }
 
         static void SetNotes(string s) { Win.SetWindowTextW(lblNotes, s.Replace("\n", "\r\n")); }
@@ -164,6 +176,13 @@ namespace AblOverlay
         {
             int fi = (int)Win.SendMessageW(cbFolder, 0x147, IntPtr.Zero, IntPtr.Zero);
             if (fi < 0 || fi >= folders.Count) { SetNotes("No capture folder yet. Run the phone app first: captures are saved in\n" + CapturesRoot); return; }
+            if (Calib.IsVerifyFolder(folders[fi]))
+            {   // a verify run: no anchor needed, the refined profile comes from how flat the brightness is
+                string vdir = folders[fi];
+                Win.EnableWindow(btnAnalyze, false); SetNotes("Analyzing the verify photos...");
+                new Thread(() => { var r = Calib.Verify(vdir, Profile.MaxPoints); pending = r; Win.PostMessageW(Handle, WM_DONE, IntPtr.Zero, IntPtr.Zero); }) { IsBackground = true }.Start();
+                return;
+            }
             if (!double.TryParse(Txt(edAnchor).Trim().Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out double an) || an < 20 || an > 10000) { SetNotes("Enter the known peak (nits) of the chosen window, e.g. 976."); return; }
             int ai = (int)Win.SendMessageW(cbAnchor, 0x147, IntPtr.Zero, IntPtr.Zero); if (ai < 0) ai = 0;
             string dir = folders[fi]; double apct = Calib.Windows[ai];
@@ -176,8 +195,18 @@ namespace AblOverlay
             Win.EnableWindow(btnAnalyze, true);
             var r = pending; if (r == null) return;
             if (r.Error.Length > 0) { SetNotes("Could not analyze: " + r.Error); return; }
+            lastVerify = r.Verify;
+            if (r.Verify && r.Windows != null && !Profile.Same(r.Windows, Calib.Windows))
+            {   // the refined profile has more points: rebuild the window with the new list
+                var nv = new double[r.Points.Count]; var nm = new double[r.Points.Count];
+                for (int i = 0; i < nv.Length; i++) { nv[i] = r.Points[i].Nits; nm[i] = r.Points[i].Measured; }
+                var sbn = new StringBuilder(); foreach (var nn in r.Notes) sbn.AppendLine(nn);
+                sbn.Append("Check the curve; drag any point that looks wrong, then press 'Use as new calibrated profile'.");
+                carryWin = r.Windows; carryVals = nv; carryMeasured = nm; carryNotes = sbn.ToString();
+                Win.DestroyWindow(Handle); Open(ownerH, cfg); return;
+            }
             measured = new double[N];
-            for (int i = 0; i < N && i < r.Points.Count; i++) { vals[i] = Math.Round(r.Points[i].Nits); measured[i] = vals[i]; }
+            for (int i = 0; i < N && i < r.Points.Count; i++) { vals[i] = Math.Round(r.Points[i].Nits); measured[i] = r.Verify ? r.Points[i].Measured : vals[i]; }
             // keep the profile non-increasing with window size (measurement noise)
             for (int i = 1; i < N; i++) if (vals[i] > vals[i - 1]) vals[i] = vals[i - 1];
             ShowVals();
@@ -201,12 +230,12 @@ namespace AblOverlay
         {
             double dp = cfg.Params.TryGetValue("DisplayPeak", out double dpv) ? dpv : 1000;
             string stamp = DateTime.Now.ToString("yyyyMMdd_HHmmss", CultureInfo.InvariantCulture);
-            string name = "Calibrated " + DateTime.Now.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture);
+            string name = (lastVerify ? "Refined " : "Calibrated ") + DateTime.Now.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture);
             var peaks = new Dictionary<string, double>();
             for (int i = 0; i < N; i++) peaks[Profile.Uniform(Calib.Windows[i])] = Math.Round(vals[i]);
             foreach (double sw in Profile.Std8) if (!peaks.ContainsKey(Profile.Uniform(sw))) peaks[Profile.Uniform(sw)] = Math.Round(Curve.At(Calib.Windows, vals, sw));   // the built-in 8-point shaders still get their 8 values
             var order = new List<double>(); foreach (var k in peaks.Keys) if (Profile.TryUniformWindow(k, out double kw)) order.Add(kw); order.Sort();
-            string note = "Measured with the abl-not phone camera app (" + N + " window sizes)" + (measured != null ? "" : ", edited by hand") + ".";
+            string note = (lastVerify ? "Refined by verifying with the compensation on (" : "Measured with the abl-not phone camera app (") + N + " window sizes)" + (measured != null ? "" : ", edited by hand") + ".";
             string path = null;
             try
             {
@@ -221,6 +250,9 @@ namespace AblOverlay
                 Presets.Reload();
             }
             catch (Exception ex) { Log.Write("Could not save the preset file: " + ex.Message); path = null; }
+            // a refined profile may use another list of window sizes than the one active now: switch to it first
+            if (lastVerify && !Profile.Same(Profile.Active(cfg), Calib.Windows) && !(Profile.Active(cfg) == null && Profile.Same(Calib.Windows, Profile.Std8)))
+            { cfg.ProfileWindows = Profile.Format(Calib.Windows); Gui.ProfileChanged(); }
             Gui.ApplyCalibrated(path != null ? name : null, peaks);
             Win.MessageBoxW(Handle, path != null
                 ? "Profile \"" + name + "\" is now selected and active.\n\nSaved as:\n" + path
@@ -359,6 +391,9 @@ namespace AblOverlay
                         {
                             int id = (int)((long)w & 0xFFFF), code = (int)(((long)w >> 16) & 0xFFFF);
                             if (id == ID_PATS && code == 0) { Gui.StartPatterns(); lastBtn = ""; UpdatePats(); }
+                            else if (id == ID_VERIFY && code == 0) { Gui.StartVerify(); lastVb = ""; UpdatePats(); }
+                            else if (id == ID_VLEVELS && code == 0x300) { cfg.VerifyLevels = Txt(edVLevels); Gui.MarkDirty(); }
+                            else if (id == ID_VWINS && code == 0x300) { cfg.VerifyWindows = Txt(edVWins); Gui.MarkDirty(); }
                             else if (id == ID_ANALYZE && code == 0) Analyze();
                             else if (id == ID_REFRESH && code == 0) FillFolders();
                             else if (id == ID_APPLY && code == 0) Apply();

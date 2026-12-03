@@ -87,6 +87,8 @@ sampler2D sDown   { Texture = texDown; MinFilter = LINEAR; MagFilter = LINEAR; M
 
 texture2D texState { Width = 1; Height = 1; Format = RGBA32F; };
 sampler2D sState   { Texture = texState; MinFilter = POINT; MagFilter = POINT; MipFilter = POINT; };
+texture2D texCurveLike { Width = 1; Height = 1; Format = R32F; };
+sampler2D sCurveLike   { Texture = texCurveLike; MinFilter = POINT; MagFilter = POINT; MipFilter = POINT; };
 texture2D texPrev  { Width = 1; Height = 1; Format = RGBA32F; };
 sampler2D sPrev    { Texture = texPrev; MinFilter = POINT; MagFilter = POINT; MipFilter = POINT; };
 
@@ -346,6 +348,12 @@ float4 PS_Smooth(float4 vpos : SV_Position, float2 uv : TEXCOORD) : SV_Target
     return lerp(prev, cur, a);
 }
 
+// the allowed peak (profile lookup) is evaluated once per frame here, not per output pixel
+float4 PS_CurveLike(float4 vpos : SV_Position, float2 uv : TEXCOORD) : SV_Target
+{
+    return float4(GetCurveLike(tex2Dlod(sState, float4(0.5, 0.5, 0, 0))), 0.0, 0.0, 1.0);
+}
+
 float4 PS_Copy(float4 vpos : SV_Position, float2 uv : TEXCOORD) : SV_Target
 {
     return tex2Dlod(sState, float4(0.5, 0.5, 0, 0));
@@ -373,7 +381,7 @@ float4 PS_Apply(float4 vpos : SV_Position, float2 uv : TEXCOORD) : SV_Target
     float3 c    = tex2Dlod(ReShade::BackBuffer, float4(uv, 0, 0)).rgb;
     float4 st   = tex2Dlod(sState, float4(0.5, 0.5, 0, 0));
     float avg   = st.x;
-    float curveLike = GetCurveLike(st);
+    float curveLike = tex2Dlod(sCurveLike, float4(0.5, 0.5, 0, 0)).x;
 
     bool fast = false;
 #if BUFFER_COLOR_SPACE == 3
@@ -463,6 +471,7 @@ technique ABL_DynamicToneMap
 {
     pass Down   { VertexShader = PostProcessVS; PixelShader = PS_Down;   RenderTarget = texDown; }
     pass Smooth { VertexShader = PostProcessVS; PixelShader = PS_Smooth; RenderTarget = texState; }
+    pass CurveLike { VertexShader = PostProcessVS; PixelShader = PS_CurveLike; RenderTarget = texCurveLike; }
     pass Copy   { VertexShader = PostProcessVS; PixelShader = PS_Copy;   RenderTarget = texPrev; }
     pass Lut    { VertexShader = PostProcessVS; PixelShader = PS_BuildLut; RenderTarget = texLut; }
     pass Apply  { VertexShader = PostProcessVS; PixelShader = PS_Apply; }

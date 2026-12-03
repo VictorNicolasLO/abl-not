@@ -305,6 +305,14 @@ namespace AblOverlay
             Engine.StartPatterns(Cfg, was);
             Refresh();
         }
+        // verify run: white windows at several levels beneath the running overlay / LUT, to check how well the compensation holds the brightness
+        public static void StartVerify()
+        {
+            if (Engine.PatRunning) { Engine.StopPatterns(); Refresh(); return; }
+            if (!Engine.Running) { Win.MessageBoxW(hMain, "Start the overlay (or LUT mode) first: the verify run checks the compensation while it is active.", "abl-not", 0x30); return; }
+            Engine.StartPatterns(Cfg, false, true);
+            Refresh();
+        }
         // the profile point list changed (Profile points window): refresh the boxes and restart the engine so the shader is rebuilt
         public static void ProfileChanged()
         {

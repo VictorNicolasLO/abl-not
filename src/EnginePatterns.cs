@@ -18,6 +18,7 @@ namespace AblOverlay
         public static volatile int PatIndex = -1;          // -1 = black
         public static volatile int PatCount;
         public static volatile bool PatAuto;
+        public static volatile bool PatVerify;             // verify run: the overlay / LUT stays on and the windows are drawn beneath it
         public static double PatWindowPct, PatLevelNits;
         static volatile bool patQuit; static volatile int patCmd; // 1 next, 2 prev, 3 auto toggle, 4 black toggle, 5 restart
         static Thread patThread;
@@ -37,9 +38,10 @@ namespace AblOverlay
         }
 
         // resumeOverlay: start the normal engine again when the patterns close
-        public static void StartPatterns(Config cfg, bool resumeOverlay)
+        public static void StartPatterns(Config cfg, bool resumeOverlay, bool verify = false)
         {
             if (PatRunning) return;
+            PatVerify = verify;
             Quit = false;   // Engine.Stop() (called just before, to free the display) leaves Quit set, which would end the pattern loop at once
             patQuit = false; patCmd = 0; PatRunning = true; PatStatus = "Starting patterns...";
             var c = cfg;
@@ -110,8 +112,15 @@ float4 main(float4 pos : SV_Position) : SV_Target
             try
             {
                 Native.timeBeginPeriod(1);
-                var pw = Profile.Active(cfg); var wins = pw != null ? new List<double>(pw) : ParseWindows(cfg.PatternWindows); PatCount = wins.Count;
                 double level = Math.Max(10, Math.Min(10000, cfg.PatternLevelNits)); PatLevelNits = level;
+                List<double> wins, lvls;
+                if (PatVerify) Profile.VerifyScenes(cfg, out wins, out lvls);
+                else
+                {
+                    var pw = Profile.Active(cfg); wins = pw != null ? new List<double>(pw) : ParseWindows(cfg.PatternWindows);
+                    lvls = new List<double>(); foreach (var _w in wins) lvls.Add(level);
+                }
+                PatCount = wins.Count;
                 double hold = Math.Max(1, cfg.PatternHoldSec), blackT = Math.Max(0, cfg.PatternBlackSec), capAt = Math.Max(0.5, Math.Min(hold, cfg.PatternCaptureAtSec));
 
                 IntPtr adapter, out6; string dname; RECT rc; bool hdr; float maxNits;
@@ -125,9 +134,9 @@ float4 main(float4 pos : SV_Position) : SV_Target
 
                 IntPtr inst = Native.GetModuleHandleW(null);
                 if (!patClassRegistered) { var wc = new WNDCLASS { Proc = patProc, Inst = inst, Class = "AblPatternWnd" }; Native.RegisterClassW(ref wc); patClassRegistered = true; }
-                phwnd = Native.CreateWindowExW(0x08, "AblPatternWnd", "abl-not patterns", 0x80000000, rc.L, rc.T, W, H, IntPtr.Zero, IntPtr.Zero, inst, IntPtr.Zero);
+                phwnd = Native.CreateWindowExW(PatVerify ? 0u : 0x08u, "AblPatternWnd", "abl-not patterns", 0x80000000, rc.L, rc.T, W, H, IntPtr.Zero, IntPtr.Zero, inst, IntPtr.Zero);
                 Native.ShowWindow(phwnd, 5);
-                Native.SetWindowPos(phwnd, new IntPtr(-1), rc.L, rc.T, W, H, 0x40);
+                Native.SetWindowPos(phwnd, new IntPtr(PatVerify ? 0 : -1), rc.L, rc.T, W, H, 0x40);   // verify: not topmost, so the overlay (topmost) sits above and compensates it
                 Win.SetForegroundWindow(phwnd);
                 ShowCursor(false); cursorHidden = true;
 
@@ -162,7 +171,7 @@ float4 main(float4 pos : SV_Position) : SV_Target
 
                 float mk = (float)(50.0 / 80.0), lv = (float)(level / 80.0);
                 float msz = (float)Math.Max(16, Math.Round(H / 45.0)), mgap = msz * 1.33f, mx0 = msz * 0.5f;
-                if (cfg.PhoneServer) StartPhoneServer(cfg, wins);
+                if (cfg.PhoneServer) StartPhoneServer(cfg, wins, lvls);
                 if (cfg.PhoneServer && PhoneUrl.Length > 0)
                 {   // small window with the address + pairing code until a phone connects (or a key is pressed); it would disturb the measurement otherwise
                     infoFont = Win.CreateFontW(-34, 0, 0, 0, 700, 0, 0, 0, 1, 0, 0, 5, 0, "Segoe UI");
@@ -216,7 +225,7 @@ float4 main(float4 pos : SV_Position) : SV_Target
                     float rw = (float)Math.Round(W * s), rh = (float)Math.Round(H * s);
                     float x0 = (float)Math.Floor((W - rw) / 2), y0 = (float)Math.Floor((H - rh) / 2);
                     cb[0] = black ? 0 : x0; cb[1] = black ? 0 : y0; cb[2] = black ? 0 : x0 + rw; cb[3] = black ? 0 : y0 + rh;
-                    cb[4] = lv; cb[5] = mk; cb[6] = black ? 15 : (idx & 15); cb[7] = 0;
+                    PatLevelNits = lvls[idx]; cb[4] = (float)(lvls[idx] / 80.0); cb[5] = mk; cb[6] = black ? 15 : (idx & 15); cb[7] = 0;
                     cb[8] = H; cb[9] = msz; cb[10] = mgap; cb[11] = mx0;
                     ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, uint, void*, void*, uint, uint, void>)Com.S(ctx, 48))(ctx, cbuf, 0, null, cb, 0, 0);
                     IntPtr r = rtv;
@@ -225,8 +234,8 @@ float4 main(float4 pos : SV_Position) : SV_Target
                     int ph = ((delegate* unmanaged[Stdcall]<IntPtr, uint, uint, int>)Com.S(sc1, 8))(sc1, 1, 0);
                     if (ph < 0 && ph != 0x087A0001) { Log.Write("Present 0x" + ph.ToString("X8")); Thread.Sleep(50); }
 
-                    PatStatus = (black ? "Black" : "Window " + wins[idx].ToString("0.##") + "% (" + (idx + 1) + "/" + wins.Count + ")") + (auto ? " - auto" : " - manual") + " | " + level.ToString("0") + " nits" + (PhoneUrl.Length > 0 ? " | phone: " + PhoneUrl.Replace("http://", "") + " code " + PhoneCode : "");
-                    Status = "Patterns: " + PatStatus + "  (Right/Space next, Left back, A auto, B black, Esc quit)";
+                    PatStatus = (black ? "Black" : "Window " + wins[idx].ToString("0.##") + "% (" + (idx + 1) + "/" + wins.Count + ")" + (PatVerify ? " at " + lvls[idx].ToString("0") + " nits (verify)" : "")) + (auto ? " - auto" : " - manual") + " | " + lvls[idx].ToString("0") + " nits" + (PhoneUrl.Length > 0 ? " | phone: " + PhoneUrl.Replace("http://", "") + " code " + PhoneCode : "");
+                    if (!PatVerify) Status = "Patterns: " + PatStatus + "  (Right/Space next, Left back, A auto, B black, Esc quit)";
                     Thread.Sleep(2);
                 }
             }
@@ -238,7 +247,7 @@ float4 main(float4 pos : SV_Position) : SV_Target
                 if (cursorHidden) ShowCursor(true);
                 for (int i = rel.Count - 1; i >= 0; i--) { try { Com.Rel(rel[i]); } catch { } }
                 if (phwnd != IntPtr.Zero) { Win.DestroyWindow(phwnd); phwnd = IntPtr.Zero; }
-                dev = ctx = IntPtr.Zero; PatStatus = ""; if (!Quit && !Status.StartsWith("Error")) Status = "Stopped";
+                dev = ctx = IntPtr.Zero; PatStatus = ""; if (!PatVerify && !Quit && !Status.StartsWith("Error")) Status = "Stopped";
             }
         }
     }

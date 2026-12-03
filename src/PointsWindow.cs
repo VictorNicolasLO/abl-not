@@ -33,9 +33,9 @@ namespace AblOverlay
                 var wc = new WNDCLASS { Proc = proc, Inst = inst, Class = "AblOverlayPoints", Icon = Gui.IconBig, Cursor = Win.LoadCursorW(IntPtr.Zero, (IntPtr)32512), Brush = (IntPtr)16 };
                 Native.RegisterClassW(ref wc); registered = true;
             }
-            int rows = (win.Length + 4) / 5;
+            int rows = Profile.Rows(win.Length);
             const uint style = 0x00CA0000 | 0x02000000;
-            RECT r = new RECT { L = 0, T = 0, R = Gui.S(724), B = Gui.S(250 + 30 * rows) };
+            RECT r = new RECT { L = 0, T = 0, R = Gui.S(Profile.WinWidth(win.Length)), B = Gui.S(250 + 30 * rows) };
             Win.AdjustWindowRectEx(ref r, style, false, 0);
             Handle = Native.CreateWindowExW(0, "AblOverlayPoints", "abl-not - profile points (experimental)", style, unchecked((int)0x80000000), unchecked((int)0x80000000), r.R - r.L, r.B - r.T, owner, IntPtr.Zero, inst, IntPtr.Zero);
             Win.SendMessageW(Handle, 0x80, (IntPtr)1, Gui.IconBig); Win.SendMessageW(Handle, 0x80, IntPtr.Zero, Gui.IconSmall);
@@ -66,12 +66,12 @@ namespace AblOverlay
             var vals = Profile.CurveValues(cfg, win);
             for (int i = 0; i < win.Length; i++)
             {
-                int x = 14 + (i % 5) * 140, yy = y + (i / 5) * 30;
+                int cc = Profile.Cols(win.Length); int x = 14 + (i % cc) * 140, yy = y + (i / cc) * 30;
                 Gui.Make(hw, "STATIC", win[i].ToString("0.##", CultureInfo.InvariantCulture) + " %", 0, 0, x, yy + 4, 44, 20, 0);
                 edVal[i] = Gui.Make(hw, "EDIT", vals[i].ToString("0", CultureInfo.InvariantCulture), 0x10000 | 0x80, 0x200, x + 46, yy, 68, 24, ID_VAL + i);
                 if (!custom) Win.EnableWindow(edVal[i], false);
             }
-            y += 30 * ((win.Length + 4) / 5) + 6;
+            y += 30 * Profile.Rows(win.Length) + 6;
             lblNote = Gui.Make(hw, "STATIC", custom
                 ? "Peak nits for each window size (edit live). New points start on the curve through your current profile; measure them with Calibrate... (test patterns + the phone app)."
                 : "Built-in profile: each shader uses its own points (8 for most, 5 for the Classic ones). Choose a template or type a list to switch to custom points.",

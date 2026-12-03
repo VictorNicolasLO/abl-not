@@ -17,7 +17,11 @@ namespace AblOverlay
         public static readonly double[] T15 = { 1, 2, 3, 5, 7, 10, 15, 20, 25, 35, 50, 65, 75, 90, 100 };
         public static readonly double[] T20 = { 1, 2, 3, 4, 5, 6, 8, 10, 12, 15, 20, 25, 30, 40, 50, 60, 70, 80, 90, 100 };
         static readonly double[] Def8 = { 1014, 976, 748, 448, 355, 300, 271, 249 };
-        public const int MaxPoints = 40;
+        public const int MaxPoints = 128;
+        // editor grids: at most 8 rows, more columns (and a wider window) for many points
+        public static int Cols(int n) { return Math.Max(5, (n + 7) / 8); }
+        public static int Rows(int n) { return (n + Cols(n) - 1) / Cols(n); }
+        public static int WinWidth(int n) { return Math.Max(724, 28 + Cols(n) * 140); }
 
         // "P" + window percent: 5 -> P5, 0.5 -> P0p5
         public static string Uniform(double w) { return "P" + w.ToString("0.###", CultureInfo.InvariantCulture).Replace('.', 'p'); }
@@ -126,6 +130,37 @@ namespace AblOverlay
                 double v = pw.Length >= 2 ? Curve.At(pw, pv, act[i]) : DefaultPeak(act[i]);
                 c.Params[u] = Math.Round(v);
             }
+        }
+
+        // scenes of a verify run: every level x a subset of window sizes (level-major)
+        public static double[] ParseList(string s, double lo, double hi)
+        {
+            var l = new List<double>();
+            foreach (var t in (s ?? "").Split(new[] { ',', ';', ' ', '\t', '%' }, StringSplitOptions.RemoveEmptyEntries))
+                if (double.TryParse(t, NumberStyles.Float, CultureInfo.InvariantCulture, out double v) && v >= lo && v <= hi && !l.Contains(Math.Round(v, 2))) l.Add(Math.Round(v, 2));
+            l.Sort(); return l.ToArray();
+        }
+        public static double[] VerifyWindowList(Config c)
+        {
+            var custom = ParseList(c.VerifyWindows, 0.1, 100);
+            if (custom.Length >= 2) return custom;
+            var all = new List<double>(); foreach (var w in Current(c)) if (w >= 1) all.Add(w);
+            if (all.Count < 3) all = new List<double>(Current(c));
+            if (all.Count <= 8) return all.ToArray();
+            var o = new List<double>();
+            for (int i = 0; i < 8; i++) { double w = all[(int)Math.Round(i * (all.Count - 1) / 7.0)]; if (!o.Contains(w)) o.Add(w); }
+            return o.ToArray();
+        }
+        public static double[] VerifyLevelList(Config c)
+        {
+            var l = ParseList(c.VerifyLevels, 5, 2000);
+            return l.Length > 0 ? l : new[] { 60.0, 120, 200 };
+        }
+        public static void VerifyScenes(Config c, out List<double> wins, out List<double> lvls)
+        {
+            wins = new List<double>(); lvls = new List<double>();
+            var w = VerifyWindowList(c);
+            foreach (double L in VerifyLevelList(c)) foreach (double x in w) { wins.Add(x); lvls.Add(L); }
         }
 
         // values for these windows from the profile in use now (preset + edits), read off the curve through the points that exist

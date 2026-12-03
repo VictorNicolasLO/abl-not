@@ -85,6 +85,8 @@ sampler2D sDownPQ   { Texture = texDownPQ; MinFilter = LINEAR; MagFilter = LINEA
 
 texture2D texStatePQ { Width = 1; Height = 1; Format = RGBA32F; };
 sampler2D sStatePQ   { Texture = texStatePQ; MinFilter = POINT; MagFilter = POINT; MipFilter = POINT; };
+texture2D texCurveLikePQ { Width = 1; Height = 1; Format = R32F; };
+sampler2D sCurveLikePQ   { Texture = texCurveLikePQ; MinFilter = POINT; MagFilter = POINT; MipFilter = POINT; };
 texture2D texPrevPQ  { Width = 1; Height = 1; Format = RGBA32F; };
 sampler2D sPrevPQ    { Texture = texPrevPQ; MinFilter = POINT; MagFilter = POINT; MipFilter = POINT; };
 
@@ -361,6 +363,12 @@ float4 PS_Smooth(float4 vpos : SV_Position, float2 uv : TEXCOORD) : SV_Target
     return lerp(prev, cur, a);
 }
 
+// the allowed peak (profile lookup) is evaluated once per frame here, not per output pixel
+float4 PS_CurveLike(float4 vpos : SV_Position, float2 uv : TEXCOORD) : SV_Target
+{
+    return float4(GetCurveLike(tex2Dlod(sStatePQ, float4(0.5, 0.5, 0, 0))), 0.0, 0.0, 1.0);
+}
+
 float4 PS_Copy(float4 vpos : SV_Position, float2 uv : TEXCOORD) : SV_Target
 {
     return tex2Dlod(sStatePQ, float4(0.5, 0.5, 0, 0));
@@ -378,7 +386,7 @@ float4 PS_Apply(float4 vpos : SV_Position, float2 uv : TEXCOORD) : SV_Target
     float3 c    = tex2Dlod(ReShade::BackBuffer, float4(uv, 0, 0)).rgb;
     float4 st   = tex2Dlod(sStatePQ, float4(0.5, 0.5, 0, 0));
     float avg   = st.x;
-    float curveLike = GetCurveLike(st);
+    float curveLike = tex2Dlod(sCurveLikePQ, float4(0.5, 0.5, 0, 0)).x;
 
     float3 nits = ToNits(c);
 
@@ -452,6 +460,7 @@ technique ABL_PQExposure
 {
     pass Down   { VertexShader = PostProcessVS; PixelShader = PS_Down;   RenderTarget = texDownPQ; }
     pass Smooth { VertexShader = PostProcessVS; PixelShader = PS_Smooth; RenderTarget = texStatePQ; }
+    pass CurveLike { VertexShader = PostProcessVS; PixelShader = PS_CurveLike; RenderTarget = texCurveLikePQ; }
     pass Copy   { VertexShader = PostProcessVS; PixelShader = PS_Copy;   RenderTarget = texPrevPQ; }
     pass Apply  { VertexShader = PostProcessVS; PixelShader = PS_Apply; }
 }

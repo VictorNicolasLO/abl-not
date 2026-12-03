@@ -39,6 +39,10 @@ namespace AblOverlay
         public double PatternBlackSec { get; set; } = 5;                         // auto mode: black between windows
         public double PatternCaptureAtSec { get; set; } = 5;                     // auto mode: beep (take the photo) this long after the window appears
 
+        // --- verify with the compensation on (Calibrate... > Verify): white windows at several brightness levels ---
+        public string VerifyLevels { get; set; } = "60, 120, 200";               // nits of the white windows
+        public string VerifyWindows { get; set; } = "";                          // "" = automatic subset of the profile windows
+
         public bool PhoneServer { get; set; } = true;                            // let the phone camera app connect while the patterns are open
         public int PhonePort { get; set; } = 8765;
 
