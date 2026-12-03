@@ -46,7 +46,7 @@ namespace AblOverlay
         static bool registered;
         static Config cfg;
 
-        const int ID_FOLDER = 9101, ID_REFRESH = 9102, ID_ANCHOR = 9103, ID_ANCHORNITS = 9104, ID_ANALYZE = 9105, ID_VAL = 9200, ID_NOTES = 9120, ID_APPLY = 9130, ID_CLOSE = 9131, ID_PATS = 9140, ID_PATSTATUS = 9141, ID_VERIFY = 9142, ID_VLEVELS = 9143, ID_VWINS = 9144, ID_PCOLOR = 9145, ID_FITCH = 9146, ID_USECH = 9147, ID_ADAPT = 9148, ID_ADTOL = 9149, ID_ADMAX = 9150;
+        const int ID_FOLDER = 9101, ID_REFRESH = 9102, ID_ANCHOR = 9103, ID_ANCHORNITS = 9104, ID_ANALYZE = 9105, ID_VAL = 9200, ID_NOTES = 9120, ID_APPLY = 9130, ID_CLOSE = 9131, ID_PATS = 9140, ID_PATSTATUS = 9141, ID_VERIFY = 9142, ID_VLEVELS = 9143, ID_VWINS = 9144, ID_PCOLOR = 9145, ID_FITCH = 9146, ID_USECH = 9147, ID_ADAPT = 9148, ID_ADTOL = 9149, ID_ADMAX = 9150, ID_ADMETH = 9151, ID_ADSTEP = 9152;
         const uint WM_DONE = 0x8001, WM_FITDONE = 0x8002;
         static ChannelFit pendingFit; static IntPtr btnFit, chkUse, lblWeights;
         static IntPtr cbColor, btnPats, btnVerify, edVLevels, edVWins, lblPats, cbFolder, cbAnchor, edAnchor, lblNotes, btnAnalyze, btnApply;
@@ -56,7 +56,7 @@ namespace AblOverlay
         static int N = 10;
         static double[] vals = new double[10], measured;
         static double ymaxFix; static int drag = -1; static bool updating;
-        static CalibResult pending; static bool lastVerify, lastWinList; static IntPtr chkAdapt, edAdTol, edAdMax;
+        static CalibResult pending; static bool lastVerify, lastWinList; static IntPtr chkAdapt, edAdTol, edAdMax, cbAdMeth, edAdStep;
         static RECT GR;     // graph rectangle in client coordinates
 
         public static string CapturesRoot { get { return Path.Combine(Path.GetDirectoryName(Paths.ConfigPath) ?? Paths.Base, "captures"); } }
@@ -85,7 +85,7 @@ namespace AblOverlay
                 Native.RegisterClassW(ref wc); registered = true;
             }
             const uint style = 0x00CA0000 | 0x02000000;   // caption, system menu, minimize box, clip children
-            RECT r = new RECT { L = 0, T = 0, R = Gui.S(Profile.WinWidth(N)), B = Gui.S(796 + 30 * Profile.Rows(N)) };
+            RECT r = new RECT { L = 0, T = 0, R = Gui.S(Profile.WinWidth(N)), B = Gui.S(828 + 30 * Profile.Rows(N)) };
             Win.AdjustWindowRectEx(ref r, style, false, 0);
             Handle = Native.CreateWindowExW(0, "AblOverlayCalib", "abl-not - calibrate the ABL profile", style, unchecked((int)0x80000000), unchecked((int)0x80000000), r.R - r.L, r.B - r.T, owner, IntPtr.Zero, inst, IntPtr.Zero);
             Win.SendMessageW(Handle, 0x80, (IntPtr)1, Gui.IconBig); Win.SendMessageW(Handle, 0x80, IntPtr.Zero, Gui.IconSmall);
@@ -124,6 +124,14 @@ namespace AblOverlay
             Gui.Make(hw, "STATIC", "max points", 0, 0, 520, y + 3, 70, 20, 0);
             edAdMax = Gui.Make(hw, "EDIT", cfg.AdaptiveMaxPoints.ToString(CultureInfo.InvariantCulture), 0x10000 | 0x80, 0x200, 592, y - 1, 50, 24, ID_ADMAX);
             Win.SendMessageW(chkAdapt, 0xF1, (IntPtr)(cfg.PatternAdaptive ? 1 : 0), IntPtr.Zero);
+            y += 30;
+            Gui.Make(hw, "STATIC", "method", 0, 0, 130, y + 3, 50, 20, 0);
+            cbAdMeth = Gui.Make(hw, "COMBOBOX", "", 0x3 | 0x200000 | 0x10000, 0, 184, y, 190, 120, ID_ADMETH);
+            foreach (var mn in new[] { "Curve bends", "Step size", "Both" }) Win.SendMessageW(cbAdMeth, 0x143, IntPtr.Zero, mn);
+            Win.SendMessageW(cbAdMeth, 0x14E, (IntPtr)Math.Max(0, Math.Min(2, cfg.AdaptiveMethod)), IntPtr.Zero);
+            Gui.Make(hw, "STATIC", "step %", 0, 0, 380, y + 3, 76, 20, 0);
+            edAdStep = Gui.Make(hw, "EDIT", cfg.AdaptiveStepPct.ToString("0.##", CultureInfo.InvariantCulture), 0x10000 | 0x80, 0x200, 458, y - 1, 50, 24, ID_ADSTEP);
+            AdaptiveEnable();
             y += 32;
             btnVerify = Gui.Make(hw, "BUTTON", Engine.PatRunning && Engine.PatVerify ? "Stop verify patterns" : "Start verify patterns", 0x10000, 0, 130, y - 1, 170, 28, ID_VERIFY);
             Gui.Make(hw, "STATIC", "Verify with the compensation ON (start the overlay / LUT first)", 0, 0, 14, y + 1, 112, 34, 0);
@@ -189,6 +197,12 @@ namespace AblOverlay
             }
             catch { }
             if (folders.Count > 0) Win.SendMessageW(cbFolder, 0x14E, IntPtr.Zero, IntPtr.Zero);
+        }
+
+        static void AdaptiveEnable()
+        {
+            int m = Math.Max(0, Math.Min(2, cfg.AdaptiveMethod));
+            Win.EnableWindow(edAdTol, m != 1); Win.EnableWindow(edAdStep, m != 0);
         }
 
         static void Analyze()
@@ -450,6 +464,8 @@ namespace AblOverlay
                             else if (id == ID_FITCH && code == 0) FitChannels();
                             else if (id == ID_ADAPT && code == 0) { cfg.PatternAdaptive = (int)Win.SendMessageW(chkAdapt, 0xF0, IntPtr.Zero, IntPtr.Zero) == 1; Gui.MarkDirty(); }
                             else if (id == ID_ADTOL && code == 0x300) { if (double.TryParse(Txt(edAdTol).Trim().Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out double tv) && tv >= 0.01 && tv <= 10) { cfg.AdaptiveTolPct = tv; Gui.MarkDirty(); } }
+                            else if (id == ID_ADSTEP && code == 0x300) { if (double.TryParse(Txt(edAdStep).Trim().Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out double sv) && sv >= 0.01 && sv <= 100) { cfg.AdaptiveStepPct = sv; Gui.MarkDirty(); } }
+                            else if (id == ID_ADMETH && code == 1) { int mi = (int)Win.SendMessageW(cbAdMeth, 0x147, IntPtr.Zero, IntPtr.Zero); if (mi >= 0) { cfg.AdaptiveMethod = mi; Gui.MarkDirty(); AdaptiveEnable(); } }
                             else if (id == ID_ADMAX && code == 0x300) { if (int.TryParse(Txt(edAdMax).Trim(), out int mv) && mv >= 10 && mv <= Profile.MaxPoints) { cfg.AdaptiveMaxPoints = mv; Gui.MarkDirty(); } }
                             else if (id == ID_USECH && code == 0) { cfg.UseChannelWeights = (int)Win.SendMessageW(chkUse, 0xF0, IntPtr.Zero, IntPtr.Zero) == 1; Gui.MarkDirty(); Gui.ChannelWeightsChanged(); }
                             else if (id == ID_VERIFY && code == 0) { Gui.StartVerify(); lastVb = ""; UpdatePats(); }

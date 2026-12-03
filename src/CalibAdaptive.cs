@@ -14,6 +14,7 @@ namespace AblOverlay
     public sealed class AdaptivePlanner
     {
         public static readonly double[] DefaultSeeds = { 1, 2, 5, 10, 25, 50, 100 };
+        public enum Rule { Bends, Step, Both }   // split a gap when the measured middle breaks the interpolation (Bends), when its ends differ by more than Step (Step), or either
 
         public class Job
         {
@@ -28,6 +29,7 @@ namespace AblOverlay
 
         public Func<long> Clock = () => Environment.TickCount64;   // milliseconds
         public long LeaseMs = 150000;                                // a photo that was captured but never analysed (upload lost) is asked for again after this
+        public Rule Method = Rule.Both; public double StepLn = Math.Log(1.15);   // Step: neighbouring windows differing by more than this (ln of the ratio) are split
         public double Tol = 0.02, MinRatio = 1.32, MandatoryRatio = 1.8; public int Cap = 40;
         public double Sigma = 0.004;                              // photo noise, from the repeated window
         public readonly List<string> Notes = new List<string>();
@@ -43,12 +45,16 @@ namespace AblOverlay
         readonly HashSet<int> seedGapMade = new HashSet<int>();
         readonly HashSet<int> seen = new HashSet<int>();
 
-        public AdaptivePlanner(double[] seedList = null, double tol = 0.02, int cap = 40)
+        // stepPct: 15 = windows whose values differ by more than 15 % are split (Step / Both)
+        public AdaptivePlanner(double[] seedList = null, double tol = 0.02, int cap = 40, Rule rule = Rule.Both, double stepPct = 15)
         {
-            var s = new List<double>(seedList != null && seedList.Length >= 3 ? seedList : DefaultSeeds); s.Sort();
+            Method = rule; StepLn = Math.Log(1 + Math.Max(0.01, Math.Min(100, stepPct)) / 100.0);
+            var s = new List<double>(seedList != null && seedList.Length >= 2 ? seedList : (rule == Rule.Step ? new[] { 1.0, 100.0 } : DefaultSeeds)); s.Sort();
             seeds = s.ToArray(); Tol = tol; Cap = Math.Max(seeds.Length + 2, cap);
-            double bd = 1e9; foreach (double v in seeds) if (Math.Abs(Math.Log(v / 10)) < bd) { bd = Math.Abs(Math.Log(v / 10)); repeatPct = v; }
+            double bd = 1e9; foreach (double v in seeds) if (Math.Abs(Math.Log(v / 10)) <= bd) { bd = Math.Abs(Math.Log(v / 10)); repeatPct = v; }   // the seed nearest 10 % (the later one on a tie)
         }
+        bool UseBends { get { return Method != Rule.Step; } }
+        bool UseStep { get { return Method != Rule.Bends; } }
 
         public double EffTol { get { return Tol; } }   // exactly what the user set (photo noise is only reported)
 
@@ -148,18 +154,21 @@ namespace AblOverlay
                 {
                     Sigma = Math.Max(0.003, Math.Abs(Math.Log(l[0] / l[1])) / Math.Sqrt(2));
                     Notes.Add(string.Format(CultureInfo.InvariantCulture, "Repeat of {0:0.##} %: photos differ by {1:0.0} % (tolerance {2:0.0} %).", j.Pct, Math.Abs(Math.Log(l[0] / l[1])) * 100, EffTol * 100));
-                    if (Tol < 3 * 1.22 * Sigma) Notes.Add(string.Format(CultureInfo.InvariantCulture, "Tolerance {0:0.##} % is below about 3x the photo noise ({1:0.0} %): the extra points follow noise; the maximum number of points still limits the run.", Tol * 100, Sigma * 100));
+                    if (UseStep && Math.Exp(StepLn) - 1 < 3 * 1.22 * Sigma) Notes.Add(string.Format(CultureInfo.InvariantCulture, "Step {0:0.##} % is below about 3x the photo noise ({1:0.0} %): extra windows follow noise; the maximum number of points still limits the run.", (Math.Exp(StepLn) - 1) * 100, Sigma * 100));
+                    if (UseBends && Tol < 3 * 1.22 * Sigma) Notes.Add(string.Format(CultureInfo.InvariantCulture, "Tolerance {0:0.##} % is below about 3x the photo noise ({1:0.0} %): the extra points follow noise; the maximum number of points still limits the run.", Tol * 100, Sigma * 100));
                     if (Math.Abs(Math.Log(l[0] / l[1])) > 0.03) Notes.Add("The two photos of the same window differ by more than 3 %: the screen or the room light may be drifting.");
                 }
                 if (j.Seed) { MakeSeedGaps(); return; }
                 if (j.Repeat) return;
-                if (!double.IsNaN(pred) && pred > 0)
+                double e = (!double.IsNaN(pred) && pred > 0) ? Math.Abs(Math.Log(rel / pred)) : 0;
+                if (e > 0) errAt[j.Pct] = e;
+                double mv = Geo(samples[j.Pct]);
+                foreach (var side in new[] { new[] { j.GapA, j.Pct }, new[] { j.Pct, j.GapB } })
                 {
-                    double e = Math.Abs(Math.Log(rel / pred)); errAt[j.Pct] = e;
-                    if (e > EffTol)
-                    {
-                        AddGap(j.GapA, j.Pct, e, false); AddGap(j.Pct, j.GapB, e, false);
-                    }
+                    double d = 0;
+                    if (UseStep) { double other = side[0] == j.Pct ? side[1] : side[0]; if (samples.TryGetValue(other, out var ol) && ol.Count > 0) d = Math.Abs(Math.Log(mv / Geo(ol))); }
+                    bool bends = UseBends && e > EffTol, step = UseStep && d > StepLn;
+                    if (bends || step) AddGap(side[0], side[1], Math.Max(bends ? e : 0, step ? d : 0), false);
                 }
             }
         }
@@ -181,7 +190,9 @@ namespace AblOverlay
                 int i2 = have[k + 1]; if (i2 > nextSeed - 1) continue;   // the neighbour must have been issued and reported
                 seedGapMade.Add(i);
                 double a = seeds[i], b = seeds[i2];
-                if (b / a > MandatoryRatio) AddGap(a, b, 1, true);
+                double d = 0; if (UseStep && samples.TryGetValue(a, out var la) && samples.TryGetValue(b, out var lb) && la.Count > 0 && lb.Count > 0) d = Math.Abs(Math.Log(Geo(lb) / Geo(la)));
+                if (b / a > (Method == Rule.Step ? 10 : MandatoryRatio)) AddGap(a, b, 1, true);   // always look in between at least once (a bend may hide there)
+                else if (d > StepLn) AddGap(a, b, d, false);
             }
         }
 
@@ -214,7 +225,7 @@ namespace AblOverlay
             {
                 var pts = new List<object>();
                 foreach (var kv in samples) pts.Add(new Dictionary<string, object> { ["pct"] = kv.Key, ["rel"] = Geo(kv.Value), ["shots"] = kv.Value.Count });
-                var doc = new Dictionary<string, object> { ["mode"] = "adaptive", ["points"] = pts, ["sigma"] = Sigma, ["tol"] = EffTol, ["cap"] = Cap, ["notes"] = Notes.ToArray(), ["finished"] = finishing };
+                var doc = new Dictionary<string, object> { ["mode"] = "adaptive", ["points"] = pts, ["method"] = Method.ToString(), ["stepPct"] = (Math.Exp(StepLn) - 1) * 100, ["sigma"] = Sigma, ["tol"] = EffTol, ["cap"] = Cap, ["notes"] = Notes.ToArray(), ["finished"] = finishing };
                 return JsonSerializer.Serialize(doc, new JsonSerializerOptions { WriteIndented = true });
             }
         }
