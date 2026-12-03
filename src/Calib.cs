@@ -112,8 +112,7 @@ namespace AblOverlay
 
     public static class Calib
     {
-        public static readonly double[] Windows = { 1, 2, 5, 10, 15, 25, 35, 50, 75, 100 };
-        static readonly double[] Required = { 2, 10, 25, 50, 100 };      // the others are optional (older captures, or skipped)
+        public static double[] Windows = { 1, 2, 5, 10, 15, 25, 35, 50, 75, 100 };   // the profile windows to analyse (set by the calibrate window)
 
         class Meta { public string File; public double Pct = -1, ExposureNs, Iso = 1; public bool Black, Clipped; }
 
@@ -161,10 +160,10 @@ namespace AblOverlay
                 foreach (double target in Windows)
                 {
                     Meta m = null;
-                    foreach (var c in metas) if (!c.Black && Math.Abs(c.Pct - target) < (target < 3 ? 0.4 : 0.6)) m = c;
+                    foreach (var c in metas) if (!c.Black && Math.Abs(c.Pct - target) < 0.06) m = c;
                     if (m == null)
                     {
-                        if (Array.IndexOf(Required, target) >= 0) { res.Error = "Missing the " + target + " % window photo."; return res; }
+                        if (target == Windows[Windows.Length - 1]) { res.Error = "Missing the " + target + " % window photo."; return res; }
                         missing.Add(target); continue;
                     }
                     var img = DngReader.Read(m.File);
@@ -185,6 +184,7 @@ namespace AblOverlay
                 CalibPoint anchor = pts[0]; double bd = 1e9;
                 foreach (var p in pts) if (Math.Abs(p.Pct - anchorPct) < bd) { bd = Math.Abs(p.Pct - anchorPct); anchor = p; }
                 foreach (var p in pts) { p.Nits = p.Rel / anchor.Rel * anchorNits; p.Measured = p.Nits; }
+                if (Windows.Length - missing.Count < Math.Min(4, Windows.Length)) { res.Error = "Too few window photos (" + (Windows.Length - missing.Count) + " of " + Windows.Length + ")."; return res; }
                 if (missing.Count > 0)
                 {   // optional windows without a photo: on the curve through the measured ones
                     var wx = new double[pts.Count]; var vy = new double[pts.Count];

@@ -29,6 +29,9 @@ namespace AblOverlay
         public bool UseWaitable { get; set; } = false;
         public bool GpuPriority { get; set; } = true;
 
+        // --- ABL profile points (experimental): "" = each shader's own built-in profile, otherwise the window sizes (% of the screen) used by the shaders, LUT mode and the measurement ---
+        public string ProfileWindows { get; set; } = "";
+
         // --- measurement test patterns (Patterns... button) ---
         public string PatternWindows { get; set; } = "1,2,5,10,15,25,35,50,75,100";   // window sizes, % of the screen area
         public double PatternLevelNits { get; set; } = 1000;                     // signal level of the white windows
@@ -74,6 +77,7 @@ namespace AblOverlay
         public void Apply(Preset p)
         {
             foreach (var kv in p.Values) Params[kv.Key] = kv.Value;
+            if (Profile.Active(this) != null) Profile.Fill(this, p.Values);   // custom points the preset does not have: taken from its curve
         }
     }
 
@@ -84,7 +88,7 @@ namespace AblOverlay
         public bool Builtin;
         public Dictionary<string, double> Values = new Dictionary<string, double>();   // shader uniform name -> value
         public static readonly int[] Windows = { 1, 2, 5, 10, 25, 50, 75, 100 };
-        public static string UniformFor(int windowPercent) { return "P" + windowPercent; }
+        public static string UniformFor(double windowPercent) { return Profile.Uniform(windowPercent); }
 
         public static Preset FromPeaks(string name, string monitor, string notes, double displayPeak, params double[] peaks)
         {
@@ -129,7 +133,7 @@ namespace AblOverlay
                                 var p = new Preset { Name = Str(r, "name", System.IO.Path.GetFileNameWithoutExtension(f)), Monitor = Str(r, "monitor", ""), Notes = Str(r, "notes", "") };
                                 if (r.TryGetProperty("peaks", out var pk))
                                     foreach (var w in pk.EnumerateObject())
-                                        if (int.TryParse(w.Name, out int pct) && w.Value.TryGetDouble(out double v)) p.Values[Preset.UniformFor(pct)] = v;
+                                        if (double.TryParse(w.Name, NumberStyles.Float, CultureInfo.InvariantCulture, out double pct) && pct > 0 && pct <= 100 && w.Value.TryGetDouble(out double v)) p.Values[Preset.UniformFor(pct)] = v;
                                 if (r.TryGetProperty("displayPeak", out var dp) && dp.TryGetDouble(out double dv)) p.Values["DisplayPeak"] = dv;
                                 if (p.Values.Count > 0 && Find(p.Name) == null) All.Add(p);
                             }
@@ -144,18 +148,19 @@ namespace AblOverlay
         public static Preset Find(string name) { foreach (var p in All) if (string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase)) return p; return null; }
 
         // writes the current peaks as a shareable preset file, returns its path
-        public static string SaveCustom(Dictionary<string, double> peaks, double displayPeak)
+        public static string SaveCustom(Dictionary<string, double> peaks, double displayPeak, double[] windows = null)
         {
+            if (windows == null) windows = Profile.Std8;
             Directory.CreateDirectory(Paths.PresetDir);
             string stamp = DateTime.Now.ToString("yyyyMMdd_HHmmss", CultureInfo.InvariantCulture);
             string path = System.IO.Path.Combine(Paths.PresetDir, "my_monitor_" + stamp + ".json");
             var sb = new StringBuilder();
             sb.Append("{\n  \"name\": \"My monitor " + stamp + "\",\n  \"monitor\": \"<model name here>\",\n  \"notes\": \"<how you measured it>\",\n");
             sb.Append("  \"displayPeak\": " + displayPeak.ToString("0.#", CultureInfo.InvariantCulture) + ",\n  \"peaks\": {\n");
-            for (int i = 0; i < Preset.Windows.Length; i++)
+            for (int i = 0; i < windows.Length; i++)
             {
-                int w = Preset.Windows[i]; double v = peaks.TryGetValue(Preset.UniformFor(w), out double pv) ? pv : 0;
-                sb.Append("    \"" + w + "\": " + v.ToString("0.#", CultureInfo.InvariantCulture) + (i < Preset.Windows.Length - 1 ? "," : "") + "\n");
+                double v = peaks.TryGetValue(Preset.UniformFor(windows[i]), out double pv) ? pv : 0;
+                sb.Append("    \"" + windows[i].ToString("0.##", CultureInfo.InvariantCulture) + "\": " + v.ToString("0.#", CultureInfo.InvariantCulture) + (i < windows.Length - 1 ? "," : "") + "\n");
             }
             sb.Append("  }\n}\n");
             File.WriteAllText(path, sb.ToString());

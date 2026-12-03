@@ -27,3 +27,21 @@ All shaders share the same monitor-profile model and the same controls; they dif
 * **Window estimation**: mean brightness (stable), area above thresholds, both, equivalent window; *Estimate on output (feedback)* models that the panel reacts to the brightness actually shown.
 * **Temporal**: attack/release time. **0 s = instant** (default).
 * **Debug**: bars showing measured brightness, window %, curve_like, and a plot of the curve.
+
+
+## The profile block
+
+Every shader keeps its ABL profile (window size -> peak nits) in one generated block:
+
+```
+//>>> ABL_PROFILE
+uniform float P1 < ... > = 1014.0;     // one uniform per window, named P<percent> (0.5 % -> P0p5)
+...
+#define ABL_N 8                          // number of points (ABL_M = N-1, ABL_M1 = N-2)
+#define ABL_LIST_A { 0.01 * P1, ... }    // window fraction * peak (mean nits at that peak)
+#define ABL_LIST_P { P1, ... }           // peaks
+#define ABL_LIST_W { 0.01, ... }         // window fractions
+//<<< ABL_PROFILE
+```
+
+The profile functions only use `ABL_N` and the lists, so the block can hold any number of points. abl-not rewrites it for the points chosen in *Profile points...*; in ReShade just edit the block (or export a ready-made shader from the app). `tools/to_macros.py` is the one-off script that converted the original hard-coded 8/5-point shaders.

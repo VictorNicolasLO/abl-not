@@ -36,7 +36,7 @@ namespace AblOverlay
             if (c.Mode == 1) unis = LutModel.Uniforms();
             else
             {
-                try { Fx.Transpile(File.ReadAllText(Paths.ShaderPath(c.Shader)), unis, new List<Tex>(), new List<PassInfo>()); }
+                try { Fx.Transpile(Profile.LoadShader(c, Paths.ShaderPath(c.Shader)), unis, new List<Tex>(), new List<PassInfo>()); }
                 catch (Exception e) { Win.MessageBoxW(owner, "Could not read the shader:\n" + e.Message, "abl-not", 0x10); return; }
             }
 

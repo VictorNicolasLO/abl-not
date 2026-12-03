@@ -105,7 +105,7 @@ float4 main(float4 pos : SV_Position) : SV_Target
             try
             {
                 Native.timeBeginPeriod(1);
-                var wins = ParseWindows(cfg.PatternWindows); PatCount = wins.Count;
+                var pw = Profile.Active(cfg); var wins = pw != null ? new List<double>(pw) : ParseWindows(cfg.PatternWindows); PatCount = wins.Count;
                 double level = Math.Max(10, Math.Min(10000, cfg.PatternLevelNits)); PatLevelNits = level;
                 double hold = Math.Max(1, cfg.PatternHoldSec), blackT = Math.Max(0, cfg.PatternBlackSec), capAt = Math.Max(0.5, Math.Min(hold, cfg.PatternCaptureAtSec));
 

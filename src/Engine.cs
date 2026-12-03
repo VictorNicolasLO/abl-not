@@ -190,7 +190,7 @@ namespace AblOverlay
                 string fxPath = Paths.ShaderPath(cfg.Shader);
                 if (!File.Exists(fxPath)) throw new Exception("Shader not found: " + fxPath);
                 var unis = new List<Uni>(); var texs = new List<Tex>(); var passes = new List<PassInfo>();
-                string hlsl = Fx.Transpile(File.ReadAllText(fxPath), unis, texs, passes);
+                string hlsl = Fx.Transpile(Profile.LoadShader(cfg, fxPath), unis, texs, passes);
                 var vals = new float[(2 + unis.Count / 4 + 1) * 4];
                 var idx = new Dictionary<string, int>();
                 foreach (var u in unis)

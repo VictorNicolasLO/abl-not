@@ -44,6 +44,8 @@ In LUT mode the display's ramp is restored to identity when you stop, switch mod
 
 LUT mode also has the optional **hybrid (linear + curve)** lift (Parameters > *Hybrid*, off by default: set *Linear share* above 0). It uses the brightest channel of the frame to decide how much of the lift is a plain linear gain; the ColorControl curve handles the rest. Because the ramp is the same for R, G and B, it works per channel.
 
+**Profile points (experimental):** choose 5 / 10 / 15 / 20 points or your own list of window sizes for the shaders, LUT mode and the phone measurement (see docs/MEASURING.md).
+
 LUT mode can also use the **Classic 5-point profile** (2/10/25/50/100 %): Parameters > *ABL profile*. For the Classic feel, also set attack 0.25 s and release 1.5 s.
 
 ## Requirements

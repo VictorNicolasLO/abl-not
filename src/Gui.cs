@@ -14,7 +14,7 @@ namespace AblOverlay
         // window messages / ids
         const uint WM_COMMAND = 0x111, WM_TIMER = 0x113, WM_CLOSE = 0x10, WM_DESTROY = 0x2, WM_SIZE = 0x5, WM_SETFONT = 0x30, WM_SETICON = 0x80, WM_APP = 0x8000;
         const uint WM_TRAY = WM_APP + 1, WM_SHOWME = WM_APP + 2;
-        const int ID_PRESET = 100, ID_SAVEPRESET = 101, ID_PEAK = 110 /*..117*/, ID_SHADER = 130, ID_DISPLAY = 131, ID_PARAMS = 132, ID_MODE = 133, ID_START = 140, ID_DEBUG = 141, ID_FOLDER = 142, ID_PATTERNS = 143, ID_CALIB = 144, ID_OPT = 200 /*..*/;
+        const int ID_PRESET = 100, ID_SAVEPRESET = 101, ID_PEAK = 110 /*..117*/, ID_SHADER = 130, ID_DISPLAY = 131, ID_PARAMS = 132, ID_MODE = 133, ID_START = 140, ID_DEBUG = 141, ID_FOLDER = 142, ID_PATTERNS = 143, ID_CALIB = 144, ID_POINTS = 145, ID_OPT = 200 /*..*/;
         const int M_SHOW = 1, M_START = 2, M_VISIBLE = 3, M_DEBUG = 4, M_EXIT = 5;
 
         public static Config Cfg;
@@ -22,6 +22,7 @@ namespace AblOverlay
         public static float Sc = 1f;
         public static int S(int v) { return (int)Math.Round(v * Sc); }
         static IntPtr hMain;
+        public static IntPtr MainHandle { get { return hMain; } }
         static WndProcD proc = WndProc;
         static uint taskbarCreated;
         static bool dirty, updating;
@@ -107,6 +108,7 @@ namespace AblOverlay
                 if (Win.IsDialogMessageW(hMain, ref m)) continue;
                 if (ParamsWindow.Handle != IntPtr.Zero && Win.IsDialogMessageW(ParamsWindow.Handle, ref m)) continue;
                 if (CalibWindow.Handle != IntPtr.Zero && Win.IsDialogMessageW(CalibWindow.Handle, ref m)) continue;
+                if (PointsWindow.Handle != IntPtr.Zero && Win.IsDialogMessageW(PointsWindow.Handle, ref m)) continue;
                 Native.TranslateMessage(ref m); Native.DispatchMessageW(ref m);
             }
             Shutdown();
@@ -143,6 +145,7 @@ namespace AblOverlay
 
             Make(hMain, "STATIC", "Mode", 0, 0, 14, y + 4, 120, 20, 0);
             cbMode = Make(hMain, "COMBOBOX", "", 0x3 | 0x200000 | 0x10000, 0, 138, y, 300, 220, ID_MODE);
+            Make(hMain, "BUTTON", "Profile points...", 0x10000, 0, 446, y - 1, 106, 26, ID_POINTS);
             y += 32;
             Make(hMain, "STATIC", "Shader", 0, 0, 14, y + 4, 120, 20, 0);
             cbShader = Make(hMain, "COMBOBOX", "", 0x3 | 0x200000 | 0x10000, 0, 138, y, 300, 220, ID_SHADER);
@@ -247,17 +250,20 @@ namespace AblOverlay
             {
                 Cfg.Apply(p);
                 foreach (var kv in p.Values) Engine.SetParam(kv.Key, kv.Value);
+                foreach (var kv in Cfg.Params) if (Profile.TryUniformWindow(kv.Key, out double _w)) Engine.SetParam(kv.Key, kv.Value);
                 dirty = true;
             }
-            bool custom = p == null;
+            bool custom = p == null, pts = Profile.Active(Cfg) != null;
             updating = true;
+            double[] std = pts ? Profile.CurveValues(Cfg, Profile.Std8) : null;
             for (int i = 0; i < 8; i++)
             {
-                SetText(edPeak[i], F(PeakValue(Preset.UniformFor(Preset.Windows[i]), p)));
-                Win.EnableWindow(edPeak[i], custom);
+                SetText(edPeak[i], F(pts ? std[i] : PeakValue(Preset.UniformFor(Preset.Windows[i]), p)));
+                Win.EnableWindow(edPeak[i], custom && !pts);
             }
             updating = false;
-            SetText(lblPresetNote, p != null ? (p.Monitor + (p.Notes.Length > 0 ? " - " + p.Notes : "")) : "Custom: type your own measured peaks (white window on black, nits). Use 'Save as preset...' to keep or share them.");
+            SetText(lblPresetNote, (p != null ? (p.Monitor + (p.Notes.Length > 0 ? " - " + p.Notes : "")) : "Custom: type your own measured peaks (white window on black, nits). Use 'Save as preset...' to keep or share them.")
+                + (pts ? "  [Custom profile points: " + Profile.Active(Cfg).Length + " (the boxes below show the curve; edit them in Profile points...)]" : ""));
         }
 
         static void OnPeakEdited(int i)
@@ -272,11 +278,13 @@ namespace AblOverlay
         static void SavePresetFile()
         {
             var peaks = new Dictionary<string, double>();
-            foreach (int w in Preset.Windows) peaks[Preset.UniformFor(w)] = PeakValue(Preset.UniformFor(w), Presets.Find(Cfg.Preset));
+            var sw = Profile.Current(Cfg);
+            if (Profile.Active(Cfg) != null) { var cv = Profile.CurveValues(Cfg, sw); for (int i = 0; i < sw.Length; i++) peaks[Preset.UniformFor(sw[i])] = cv[i]; }
+            else foreach (int w in Preset.Windows) peaks[Preset.UniformFor(w)] = PeakValue(Preset.UniformFor(w), Presets.Find(Cfg.Preset));
             double dp = Cfg.Params.TryGetValue("DisplayPeak", out double d) ? d : 1000;
             try
             {
-                string path = Presets.SaveCustom(peaks, dp);
+                string path = Presets.SaveCustom(peaks, dp, sw);
                 Presets.Reload();
                 Win.MessageBoxW(hMain, "Saved:\n" + path + "\n\nEdit the name/monitor/notes inside it, then restart the app so it shows in the list. Share it with others!", "Preset saved", 0x40);
             }
@@ -296,6 +304,19 @@ namespace AblOverlay
             bool was = Engine.Running; if (was) Engine.Stop();
             Engine.StartPatterns(Cfg, was);
             Refresh();
+        }
+        // the profile point list changed (Profile points window): refresh the boxes and restart the engine so the shader is rebuilt
+        public static void ProfileChanged()
+        {
+            dirty = true; ParamsWindow.Close();
+            foreach (var kv in Cfg.Params) if (Profile.TryUniformWindow(kv.Key, out double _w)) Engine.SetParam(kv.Key, kv.Value);
+            SelectPreset(Cfg.Preset, false);
+            RestartIfRunning();
+        }
+        public static void SetPoint(string uni, double v)
+        {
+            Cfg.Params[uni] = v; Engine.SetParam(uni, v); dirty = true;
+            if (!string.Equals(Cfg.Preset, Presets.CustomName, StringComparison.OrdinalIgnoreCase)) SelectPreset(Presets.CustomName, false);
         }
         static void RestartIfRunning() { if (Engine.Running) { Engine.Stop(); Engine.Start(Cfg); } }
 
@@ -455,6 +476,7 @@ namespace AblOverlay
             else if (id == ID_DEBUG) ToggleDebug();
             else if (id == ID_PATTERNS) StartPatterns();
             else if (id == ID_CALIB) CalibWindow.Open(hMain, Cfg);
+            else if (id == ID_POINTS) PointsWindow.Open(hMain, Cfg);
             else if (id == ID_FOLDER) Win.ShellExecuteW(IntPtr.Zero, "open", Paths.Base, null, null, 1);
             else if (id >= ID_OPT && id < ID_OPT + opts.Count)
             {

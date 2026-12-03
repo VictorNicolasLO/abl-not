@@ -49,7 +49,7 @@ float2 main(float4 pos : SV_Position) : SV_Target
                 Native.timeBeginPeriod(1);
                 lutP.Clear(); foreach (var kv in cfg.Params) lutP[kv.Key] = kv.Value;
                 lutP["Debug"] = 0;
-                var model = new LutModel((n, d) => lutP.TryGetValue(n, out double v) ? v : d);
+                var model = new LutModel((n, d) => lutP.TryGetValue(n, out double v) ? v : d, Profile.Active(cfg));
                 RunningShader = "LUT";
 
                 IntPtr adapter, out6; string dname; RECT rc; bool hdr; float maxNits;

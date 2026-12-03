@@ -6,18 +6,18 @@ namespace AblOverlay
     // C# port of the shader's ABL model + ColorControl curve, used by the LUT (gamma ramp) mode.
     sealed class LutModel
     {
-        static readonly int[] Win8 = { 1, 2, 5, 10, 25, 50, 75, 100 }, Win5 = { 2, 10, 25, 50, 100 };
-        static readonly double[] Def8 = { 1014, 976, 748, 448, 355, 300, 271, 249 };
+        static readonly double[] Win8 = Profile.Std8, Win5 = Profile.Std5;
         readonly Func<string, double, double> P;
-        public LutModel(Func<string, double, double> getter) { P = getter; }
+        readonly double[] custom;     // user-chosen profile windows (null = Std8 / Classic by ProfileSet)
+        public LutModel(Func<string, double, double> getter, double[] customWindows = null) { P = getter; custom = customWindows; }
 
         public double DisplayPeak { get { return P("DisplayPeak", 1000); } }
         // 0 = 8-point profile (1/2/5/10/25/50/75/100 %), 1 = Classic 5-point profile (2/10/25/50/100 %)
-        int[] Win { get { return P("ProfileSet", 0) > 0.5 ? Win5 : Win8; } }
+        double[] Win { get { return custom ?? (P("ProfileSet", 0) > 0.5 ? Win5 : Win8); } }
         double[] Peaks()
         {
             var w = Win; var p = new double[w.Length];
-            for (int i = 0; i < w.Length; i++) p[i] = P("P" + w[i], Def8[Array.IndexOf(Win8, w[i])]);
+            for (int i = 0; i < w.Length; i++) p[i] = P(Profile.Uniform(w[i]), Profile.DefaultPeak(w[i]));
             return p;
         }
         double[] Means(double[] p) { var w = Win; var a = new double[w.Length]; for (int i = 0; i < w.Length; i++) a[i] = (w[i] == 100 ? 1.0 : w[i] / 100.0) * p[i]; return a; }
