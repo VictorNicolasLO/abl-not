@@ -85,6 +85,13 @@ namespace AblOverlay
             return Math.Max(cl, 1.0);
         }
 
+        // for the live view: the profile points and the allowed peak for a mean brightness
+        public double[] ProfileWindows { get { return Win; } }
+        public double[] ProfilePeaks() { return Peaks(); }
+        public double ProfileAt(double mean) { double[] p = Peaks(), a = Means(p); return Math.Min(AllowedPeak(mean * P("Strength", 1), p, a), DisplayPeak); }
+        public double[] ProfileMeans() { return Means(Peaks()); }
+        public double Param(string n, double d) { return P(n, d); }
+
         public bool HybridOn { get { return P("HybridAmount", 0) > 0.0001; } }
 
         static double CC(double x, double gr, double D) { double L = x * gr; return L * (D + L / (gr * gr)) / (D + L); }
@@ -130,7 +137,7 @@ namespace AblOverlay
         }
 
         const double m1 = 0.1593017578125, m2 = 78.84375, c1 = 0.8359375, c2 = 18.8515625, c3 = 18.6875;
-        static double PqToNits(double e) { double p = Math.Pow(Math.Max(e, 0), 1 / m2); return 10000 * Math.Pow(Math.Max(p - c1, 0) / (c2 - c3 * p), 1 / m1); }
+        public static double PqToNits(double e) { double p = Math.Pow(Math.Max(e, 0), 1 / m2); return 10000 * Math.Pow(Math.Max(p - c1, 0) / (c2 - c3 * p), 1 / m1); }
         static double PqFromNits(double n) { double y = Math.Pow(Math.Max(n, 0) / 10000, m1); return Math.Pow((c1 + c2 * y) / (1 + c3 * y), m2); }
 
         // synthetic parameter list for the parameters window in LUT mode

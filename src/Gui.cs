@@ -14,7 +14,7 @@ namespace AblOverlay
         // window messages / ids
         const uint WM_COMMAND = 0x111, WM_TIMER = 0x113, WM_CLOSE = 0x10, WM_DESTROY = 0x2, WM_SIZE = 0x5, WM_SETFONT = 0x30, WM_SETICON = 0x80, WM_APP = 0x8000;
         const uint WM_TRAY = WM_APP + 1, WM_SHOWME = WM_APP + 2;
-        const int ID_PRESET = 100, ID_SAVEPRESET = 101, ID_PEAK = 110 /*..117*/, ID_SHADER = 130, ID_DISPLAY = 131, ID_PARAMS = 132, ID_MODE = 133, ID_START = 140, ID_DEBUG = 141, ID_FOLDER = 142, ID_PATTERNS = 143, ID_CALIB = 144, ID_POINTS = 145, ID_OPT = 200 /*..*/;
+        const int ID_PRESET = 100, ID_SAVEPRESET = 101, ID_PEAK = 110 /*..117*/, ID_SHADER = 130, ID_DISPLAY = 131, ID_PARAMS = 132, ID_MODE = 133, ID_START = 140, ID_DEBUG = 141, ID_FOLDER = 142, ID_PATTERNS = 143, ID_CALIB = 144, ID_POINTS = 145, ID_LUTDBG = 146, ID_OPT = 200 /*..*/;
         const int M_SHOW = 1, M_START = 2, M_VISIBLE = 3, M_DEBUG = 4, M_EXIT = 5;
 
         public static Config Cfg;
@@ -153,6 +153,7 @@ namespace AblOverlay
             y += 32;
             Make(hMain, "STATIC", "Display", 0, 0, 14, y + 4, 120, 20, 0);
             cbDisplay = Make(hMain, "COMBOBOX", "", 0x3 | 0x200000 | 0x10000, 0, 138, y, 300, 220, ID_DISPLAY);
+            Make(hMain, "BUTTON", "LUT live view...", 0x10000, 0, 446, y - 1, 106, 26, ID_LUTDBG);
             y += 38;
 
             Make(hMain, "BUTTON", "Options", 0x7, 0, 12, y, 542, 150, 0);
@@ -476,6 +477,7 @@ namespace AblOverlay
             else if (id == ID_PATTERNS) StartPatterns();
             else if (id == ID_CALIB) CalibWindow.Open(hMain, Cfg);
             else if (id == ID_POINTS) PointsWindow.Open(hMain, Cfg);
+            else if (id == ID_LUTDBG) LutDebugWindow.Open(hMain, Cfg);
             else if (id == ID_FOLDER) Win.ShellExecuteW(IntPtr.Zero, "open", Paths.Base, null, null, 1);
             else if (id >= ID_OPT && id < ID_OPT + opts.Count)
             {

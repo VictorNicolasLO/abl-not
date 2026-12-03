@@ -112,7 +112,7 @@ float2 main(float4 pos : SV_Position) : SV_Target
                 Status = "Running - LUT mode (gamma ramp) on " + dname + " (" + W + "x" + H + ")";
                 Log.Write("LUT mode running: capture -> 64x64 GPU grid -> gamma ramp.");
 
-                var sw = Stopwatch.StartNew();
+                var sw = Stopwatch.StartNew(); LutDebug.Begin();
                 byte* info = stackalloc byte[64];
                 float* grid = stackalloc float[4096]; float* gridMax = stackalloc float[4096];
                 int head = 0, tail = 0, count = 0;
@@ -201,9 +201,10 @@ float2 main(float4 pos : SV_Position) : SV_Target
                         double tauR = lutP.TryGetValue("TauPeakRelease", out double tpr) ? tpr : 0, ar = tauR <= 0 ? 1.0 : 1.0 - Math.Exp(-dt / Math.Max(tauR, 1e-3));
                         sPkc = rPkc >= sPkc ? rPkc : sPkc + (rPkc - sPkc) * ar;   // peak: instant attack, slow release
                         target = model.CurveLike(sMean, sPeak, sF1, sF2);
+                        LutDebug.Push(now / 1000.0, sMean, sPeak, sPkc, target, sF1, sF2);
                         if (now - lastSetT >= interval && (lastApplied < 0 || Math.Abs(target - lastApplied) >= minChg || (model.HybridOn && Math.Abs(sPkc - lastPkc) >= minChg)))
                         {
-                            lastRamp = model.BuildRamp(target, sPkc);
+                            lastRamp = model.BuildRamp(target, sPkc); LutDebug.SetRamp(lastRamp);
                             bool ok = ramp.Apply(lastRamp); rampTouched = true;
                             if (!ok && !warned) { Log.Write("Windows did not accept the gamma ramp (rejected or overwritten)."); warned = true; }
                             lastApplied = target; lastPkc = sPkc; lastSetT = now; updates++;
@@ -227,8 +228,41 @@ float2 main(float4 pos : SV_Position) : SV_Target
             finally
             {
                 try { if (ramp != null) { ramp.Restore(); ramp.Dispose(); } } catch { }
-                lutP.Clear(); Perf = "";
+                lutP.Clear(); Perf = ""; LutDebug.End();
                 for (int i = rel.Count - 1; i >= 0; i--) { try { Com.Rel(rel[i]); } catch { } }
+            }
+        }
+    }
+}
+
+namespace AblOverlay
+{
+    // live numbers from the LUT engine for the "LUT live view" window
+    static class LutDebug
+    {
+        public struct Sample { public double T, Mean, Peak, PeakCh, Target; }
+        const int Cap = 16384;
+        static readonly object lk = new object();
+        static Sample[] ring = new Sample[Cap]; static int count;
+        static ushort[] ramp; static double f1, f2;
+        public static volatile bool Active;
+        public static void Begin() { lock (lk) { count = 0; ramp = null; } Active = true; }
+        public static void End() { Active = false; }
+        public static void Push(double t, double mean, double peak, double peakCh, double target, double a1, double a2)
+        {
+            lock (lk) { ring[count % Cap] = new Sample { T = t, Mean = mean, Peak = peak, PeakCh = peakCh, Target = target }; count++; f1 = a1; f2 = a2; }
+        }
+        public static void SetRamp(ushort[] r) { lock (lk) ramp = (ushort[])r.Clone(); }
+        // samples of the last `seconds`, oldest first
+        public static Sample[] Recent(double seconds, out ushort[] rampCopy, out double area1, out double area2)
+        {
+            lock (lk)
+            {
+                rampCopy = ramp; area1 = f1; area2 = f2;
+                int n = Math.Min(count, Cap); if (n == 0) return new Sample[0];
+                var l = new System.Collections.Generic.List<Sample>(); double tn = ring[(count - 1) % Cap].T;
+                for (int i = count - n; i < count; i++) { var s = ring[i % Cap]; if (tn - s.T <= seconds) l.Add(s); }
+                return l.ToArray();
             }
         }
     }
