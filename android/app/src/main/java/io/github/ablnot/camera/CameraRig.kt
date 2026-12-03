@@ -48,6 +48,8 @@ class CameraRig(private val ctx: Context, private val tex: SurfaceTexture) {
     @Volatile var focusDist = 0f
     @Volatile var previewExposureNs = 8_000_000L
     @Volatile var previewIso = 100
+    @Volatile var previewW = 0
+    @Volatile var previewH = 0
 
     val minIso: Int get() = chars.get(CameraCharacteristics.SENSOR_INFO_SENSITIVITY_RANGE)!!.lower
     val minExposureNs: Long get() = chars.get(CameraCharacteristics.SENSOR_INFO_EXPOSURE_TIME_RANGE)!!.lower
@@ -86,6 +88,7 @@ class CameraRig(private val ctx: Context, private val tex: SurfaceTexture) {
         val prev = prevSizes.filter { it.width <= 1280 && it.width * rawSize.height == it.height * rawSize.width }
             .maxByOrNull { it.width * it.height }
             ?: prevSizes.filter { it.width <= 1280 }.maxByOrNull { it.width * it.height } ?: prevSizes[0]
+        previewW = prev.width; previewH = prev.height
         tex.setDefaultBufferSize(prev.width, prev.height)
         previewSurface = Surface(tex)
         cam.createCaptureSession(listOf(previewSurface!!, reader!!.surface), object : CameraCaptureSession.StateCallback() {

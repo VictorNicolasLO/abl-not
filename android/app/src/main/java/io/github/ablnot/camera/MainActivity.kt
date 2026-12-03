@@ -3,11 +3,14 @@ package io.github.ablnot.camera
 import android.Manifest
 import android.app.Activity
 import android.content.pm.PackageManager
+import android.graphics.Matrix
+import android.graphics.RectF
 import android.graphics.SurfaceTexture
 import android.os.Build
 import android.os.Bundle
 import android.text.InputType
 import android.view.Gravity
+import android.view.Surface
 import android.view.TextureView
 import android.view.View
 import android.view.ViewGroup
@@ -77,7 +80,7 @@ class MainActivity : Activity() {
 
         texView.surfaceTextureListener = object : TextureView.SurfaceTextureListener {
             override fun onSurfaceTextureAvailable(st: SurfaceTexture, w: Int, h: Int) { openCamera(st) }
-            override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, w: Int, h: Int) {}
+            override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, w: Int, h: Int) { configureTransform() }
             override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean { closeCamera(); return true }
             override fun onSurfaceTextureUpdated(st: SurfaceTexture) {}
         }
@@ -98,17 +101,62 @@ class MainActivity : Activity() {
         closeCamera()
         val r = CameraRig(this, st)
         rig = r
-        r.open({ say("Camera ready (RAW, ${Build.MODEL}). Aim at the screen, then tap 'Lock focus'.") }, { say("Error: $it") })
+        r.open({ runOnUiThread { configureTransform() }; say("Camera ready (RAW, ${Build.MODEL}). Aim at the screen, then tap 'Lock focus'.") }, { say("Error: $it") })
     }
 
     private fun closeCamera() { stopReq = true; rig?.close(); rig = null; locked = false }
 
     override fun onDestroy() { closeCamera(); super.onDestroy() }
 
+    /** Rotate/scale the preview so it is upright and shows the whole frame (landscape activity, sensor is rotated). */
+    @Suppress("DEPRECATION")
+    private fun configureTransform() {
+        val r = rig ?: return
+        val vw = texView.width.toFloat(); val vh = texView.height.toFloat()
+        if (vw == 0f || vh == 0f || r.previewW == 0) return
+        val rot = windowManager.defaultDisplay.rotation
+        val m = Matrix()
+        val cx = vw / 2f; val cy = vh / 2f
+        if (rot == Surface.ROTATION_90 || rot == Surface.ROTATION_270) {
+            val viewRect = RectF(0f, 0f, vw, vh)
+            val bufRect = RectF(0f, 0f, r.previewH.toFloat(), r.previewW.toFloat())
+            bufRect.offset(cx - bufRect.centerX(), cy - bufRect.centerY())
+            m.setRectToRect(viewRect, bufRect, Matrix.ScaleToFit.FILL)
+            val scale = minOf(vh / r.previewH, vw / r.previewW)
+            m.postScale(scale, scale, cx, cy)
+            m.postRotate(90f * (rot - 2), cx, cy)
+        } else if (rot == Surface.ROTATION_180) {
+            m.postRotate(180f, cx, cy)
+        }
+        texView.setTransform(m)
+    }
+
     private fun toggleLock() {
         val r = rig ?: return
-        if (!locked) { r.lockManual(); locked = true; lockBtn.text = "Unlock (auto focus)"; say("Focus locked, exposure manual. The preview may look dark: that is normal for a bright HDR window.") }
-        else { r.unlock(); locked = false; lockBtn.text = "1. Lock focus + manual"; say("Auto focus again.") }
+        if (locked) {
+            r.unlock(); locked = false; lockBtn.text = "1. Lock focus + manual"; say("Auto focus again.")
+            return
+        }
+        lockBtn.isEnabled = false
+        say("Showing a bright window on the PC so autofocus has something to lock on...")
+        val addr = ipEdit.text.toString().trim().removePrefix("http://").trimEnd('/')
+        Thread {
+            // an OLED black screen cannot be focused on: ask the PC for a mid-size white window first
+            if (addr.isNotEmpty()) {
+                try {
+                    val pc = PcClient("http://$addr")
+                    val wins = pc.state().getJSONArray("windows")
+                    var best = 0; var bd = Double.MAX_VALUE
+                    for (i in 0 until wins.length()) { val d = Math.abs(wins.getDouble(i) - 25.0); if (d < bd) { bd = d; best = i } }
+                    pc.gotoWindow(best)
+                } catch (e: Exception) { say("PC not reachable ($addr): ${e.message}. Focusing without a pattern.") }
+            }
+            Thread.sleep(3000)
+            runOnUiThread {
+                r.lockManual(); locked = true; lockBtn.text = "Unlock (auto focus)"; lockBtn.isEnabled = true
+                say("Focus locked, exposure manual. Check that the pattern looks sharp; if not, tap Unlock and try again.")
+            }
+        }.start()
     }
 
     private fun snap(ns: Long, rg: CameraRig): Long {
