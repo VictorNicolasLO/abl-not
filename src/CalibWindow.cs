@@ -81,7 +81,7 @@ namespace AblOverlay
             IntPtr inst = Native.GetModuleHandleW(null);
             if (!registered)
             {
-                var wc = new WNDCLASS { Proc = proc, Inst = inst, Class = "AblOverlayCalib", Icon = Gui.IconBig, Cursor = Win.LoadCursorW(IntPtr.Zero, (IntPtr)32512), Brush = (IntPtr)16 };
+                var wc = new WNDCLASS { Proc = proc, Inst = inst, Class = "AblOverlayCalib", Icon = Gui.IconBig, Cursor = Win.LoadCursorW(IntPtr.Zero, (IntPtr)32512), Brush = Skin.Bg };
                 Native.RegisterClassW(ref wc); registered = true;
             }
             const uint style = 0x00CA0000 | 0x02000000;   // caption, system menu, minimize box, clip children
@@ -91,6 +91,7 @@ namespace AblOverlay
             Win.SendMessageW(Handle, 0x80, (IntPtr)1, Gui.IconBig); Win.SendMessageW(Handle, 0x80, IntPtr.Zero, Gui.IconSmall);
             Build();
             Win.SetTimer(Handle, (IntPtr)1, 500, IntPtr.Zero);
+            Skin.Apply(Handle);
             Native.ShowWindow(Handle, 5);
         }
 
@@ -325,16 +326,16 @@ namespace AblOverlay
             int rw = GR.R - GR.L, rh = GR.B - GR.T;
             IntPtr mem = G.CreateCompatibleDC(hdc), bmp = G.CreateCompatibleBitmap(hdc, rw, rh), oldBmp = G.SelectObject(mem, bmp);
             IntPtr oldFont = G.SelectObject(mem, Gui.Font);
-            IntPtr white = G.CreateSolidBrush(G.Rgb(255, 255, 255)); RECT full = new RECT { L = 0, T = 0, R = rw, B = rh };
+            IntPtr white = G.CreateSolidBrush(G.Rgb(22, 27, 37)); RECT full = new RECT { L = 0, T = 0, R = rw, B = rh };
             G.FillRect(mem, ref full, white);
             double ymax = drag >= 0 ? ymaxFix : YMax();
             Plot p = PlotArea(rw, rh, ymax);
             G.SetBkMode(mem, 1);
 
             // grid + labels
-            IntPtr grid = G.CreatePen(0, 1, G.Rgb(228, 228, 228)), axis = G.CreatePen(0, 1, G.Rgb(120, 120, 120));
+            IntPtr grid = G.CreatePen(0, 1, G.Rgb(42, 49, 64)), axis = G.CreatePen(0, 1, G.Rgb(90, 100, 120));
             IntPtr old = G.SelectObject(mem, grid);
-            G.SetTextColor(mem, G.Rgb(90, 90, 90));
+            G.SetTextColor(mem, G.Rgb(152, 162, 179));
             for (double v = 0; v <= ymax + 1; v += 200)
             {
                 int y = PY(p, v); G.MoveToEx(mem, p.X0, y, IntPtr.Zero); G.LineTo(mem, p.X1, y);
@@ -353,7 +354,7 @@ namespace AblOverlay
             G.MoveToEx(mem, p.X0, p.Y0, IntPtr.Zero); G.LineTo(mem, p.X0, p.Y1); G.LineTo(mem, p.X1, p.Y1);
 
             // curve
-            IntPtr curvePen = G.CreatePen(0, Math.Max(2, Gui.S(2)), G.Rgb(30, 110, 220)); G.SelectObject(mem, curvePen);
+            IntPtr curvePen = G.CreatePen(0, Math.Max(2, Gui.S(2)), G.Rgb(255, 181, 71)); G.SelectObject(mem, curvePen);
             const int NS = 200; POINT* pts = stackalloc POINT[NS + 1];
             for (int i = 0; i <= NS; i++)
             {
@@ -367,13 +368,13 @@ namespace AblOverlay
             int rad = Gui.S(7);
             if (measured != null)
             {
-                IntPtr gp = G.CreatePen(0, 1, G.Rgb(150, 150, 150)); G.SelectObject(mem, gp); IntPtr nb = Win.GetStockObject(5); IntPtr ob = G.SelectObject(mem, nb);
+                IntPtr gp = G.CreatePen(0, 1, G.Rgb(138, 148, 166)); G.SelectObject(mem, gp); IntPtr nb = Win.GetStockObject(5); IntPtr ob = G.SelectObject(mem, nb);
                 for (int i = 0; i < N; i++) { int x = PX(p, Calib.Windows[i]), y = PY(p, measured[i]); G.Ellipse(mem, x - rad, y - rad, x + rad, y + rad); }
                 G.SelectObject(mem, ob); G.SelectObject(mem, curvePen); G.DeleteObject(gp);
             }
-            IntPtr ptBrush = G.CreateSolidBrush(G.Rgb(245, 140, 20)), ptPen = G.CreatePen(0, 1, G.Rgb(150, 70, 0));
+            IntPtr ptBrush = G.CreateSolidBrush(G.Rgb(255, 200, 120)), ptPen = G.CreatePen(0, 1, G.Rgb(26, 18, 3));
             G.SelectObject(mem, ptPen); IntPtr ob2 = G.SelectObject(mem, ptBrush);
-            G.SetTextColor(mem, G.Rgb(20, 20, 20));
+            G.SetTextColor(mem, G.Rgb(234, 239, 247));
             for (int i = 0; i < N; i++)
             {
                 int x = PX(p, Calib.Windows[i]), y = PY(p, vals[i]);
@@ -415,6 +416,7 @@ namespace AblOverlay
             {
                 switch (m)
                 {
+                    case 0x2B: case 0x133: case 0x134: case 0x138: { if (Skin.Handle(m, w, l, out IntPtr skinR)) return skinR; break; }
                     case 0xF:   // WM_PAINT
                         {
                             PAINTSTRUCT ps; IntPtr dc = G.BeginPaint(h, out ps);

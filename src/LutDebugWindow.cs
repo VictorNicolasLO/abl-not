@@ -22,7 +22,7 @@ namespace AblOverlay
             IntPtr inst = Native.GetModuleHandleW(null);
             if (!registered)
             {
-                var wc = new WNDCLASS { Proc = proc, Inst = inst, Class = "AblOverlayLutDbg", Icon = Gui.IconBig, Cursor = Win.LoadCursorW(IntPtr.Zero, (IntPtr)32512), Brush = (IntPtr)16 };
+                var wc = new WNDCLASS { Proc = proc, Inst = inst, Class = "AblOverlayLutDbg", Icon = Gui.IconBig, Cursor = Win.LoadCursorW(IntPtr.Zero, (IntPtr)32512), Brush = Skin.Bg };
                 Native.RegisterClassW(ref wc); registered = true;
             }
             const uint style = 0x00CA0000 | 0x02000000;
@@ -31,6 +31,7 @@ namespace AblOverlay
             Handle = Native.CreateWindowExW(0, "AblOverlayLutDbg", "abl-not - LUT live view", style, unchecked((int)0x80000000), unchecked((int)0x80000000), r.R - r.L, r.B - r.T, owner, IntPtr.Zero, inst, IntPtr.Zero);
             Win.SendMessageW(Handle, 0x80, (IntPtr)1, Gui.IconBig); Win.SendMessageW(Handle, 0x80, IntPtr.Zero, Gui.IconSmall);
             Win.SetTimer(Handle, (IntPtr)1, 50, IntPtr.Zero);
+            Skin.Apply(Handle);
             Native.ShowWindow(Handle, 5);
         }
 
@@ -47,13 +48,13 @@ namespace AblOverlay
 
         static void Frame(IntPtr dc, Pl p, string title, string xl, string yl, double[] xt, double[] yt)
         {
-            IntPtr grid = G.CreatePen(0, 1, G.Rgb(228, 228, 228)), axis = G.CreatePen(0, 1, G.Rgb(120, 120, 120)); IntPtr old = G.SelectObject(dc, grid);
-            G.SetTextColor(dc, G.Rgb(90, 90, 90));
+            IntPtr grid = G.CreatePen(0, 1, G.Rgb(42, 49, 64)), axis = G.CreatePen(0, 1, G.Rgb(90, 100, 120)); IntPtr old = G.SelectObject(dc, grid);
+            G.SetTextColor(dc, G.Rgb(152, 162, 179));
             foreach (double v in yt) { int y = PY(p, v); G.MoveToEx(dc, p.X0, y, IntPtr.Zero); G.LineTo(dc, p.X1, y); Txt(dc, p.X0 - Gui.S(5), y - Gui.S(8), N0(v), 2); }
             foreach (double v in xt) { int x = PX(p, v); G.MoveToEx(dc, x, p.Y0, IntPtr.Zero); G.LineTo(dc, x, p.Y1); Txt(dc, x, p.Y1 + Gui.S(4), N0(v), 6); }
             G.SelectObject(dc, axis); G.MoveToEx(dc, p.X0, p.Y0, IntPtr.Zero); G.LineTo(dc, p.X0, p.Y1); G.LineTo(dc, p.X1, p.Y1);
-            G.SetTextColor(dc, G.Rgb(20, 20, 20)); Txt(dc, p.X0, p.Y0 - Gui.S(20), title);
-            G.SetTextColor(dc, G.Rgb(90, 90, 90)); Txt(dc, (p.X0 + p.X1) / 2, p.Y1 + Gui.S(20), xl, 6); Txt(dc, p.X1, p.Y0 - Gui.S(20), yl, 2);
+            G.SetTextColor(dc, G.Rgb(234, 239, 247)); Txt(dc, p.X0, p.Y0 - Gui.S(20), title);
+            G.SetTextColor(dc, G.Rgb(152, 162, 179)); Txt(dc, (p.X0 + p.X1) / 2, p.Y1 + Gui.S(20), xl, 6); Txt(dc, p.X1, p.Y0 - Gui.S(20), yl, 2);
             G.SelectObject(dc, old); G.DeleteObject(grid); G.DeleteObject(axis);
         }
 
@@ -86,7 +87,7 @@ namespace AblOverlay
         static void Paint(IntPtr hdc, int cw, int ch)
         {
             IntPtr mem = G.CreateCompatibleDC(hdc), bmp = G.CreateCompatibleBitmap(hdc, cw, ch), oldBmp = G.SelectObject(mem, bmp), oldFont = G.SelectObject(mem, Gui.Font);
-            IntPtr white = G.CreateSolidBrush(G.Rgb(255, 255, 255)); RECT full = new RECT { L = 0, T = 0, R = cw, B = ch }; G.FillRect(mem, ref full, white);
+            IntPtr white = G.CreateSolidBrush(G.Rgb(22, 27, 37)); RECT full = new RECT { L = 0, T = 0, R = cw, B = ch }; G.FillRect(mem, ref full, white);
             G.SetBkMode(mem, 1);
 
             var model = new LutModel((n, d) => cfg.Params.TryGetValue(n, out double v) ? v : d, Profile.Active(cfg));
@@ -103,15 +104,15 @@ namespace AblOverlay
             { // profile curve + points
                 var xs = new List<double>(); var ys = new List<double>();
                 for (int i = 0; i <= 160; i++) { double mean = Math.Exp(Math.Log(5) + (Math.Log(1000) - Math.Log(5)) * i / 160); xs.Add(mean); ys.Add(model.ProfileAt(mean)); }
-                Line(mem, A, xs, ys, G.Rgb(30, 110, 220), Math.Max(2, Gui.S(2)));
+                Line(mem, A, xs, ys, G.Rgb(120, 170, 255), Math.Max(2, Gui.S(2)));
                 double[] pm = model.ProfileMeans(), pp = model.ProfilePeaks();
-                for (int i = 0; i < pm.Length; i++) Dot(mem, A, pm[i], pp[i], G.Rgb(245, 140, 20), G.Rgb(150, 70, 0), Gui.S(4));
-                HLine(mem, A, D, G.Rgb(200, 200, 200), 2);
+                for (int i = 0; i < pm.Length; i++) Dot(mem, A, pm[i], pp[i], G.Rgb(255, 200, 120), G.Rgb(26, 18, 3), Gui.S(4));
+                HLine(mem, A, D, G.Rgb(58, 67, 87), 2);
                 if (live)
                 {
-                    VLine(mem, A, cur.Mean, G.Rgb(60, 160, 60), 2);
-                    Dot(mem, A, cur.Mean, model.ProfileAt(cur.Mean), G.Rgb(255, 255, 255), G.Rgb(30, 110, 220), Gui.S(6));
-                    Dot(mem, A, cur.Mean, cur.Target, G.Rgb(60, 190, 60), G.Rgb(20, 100, 20), Gui.S(6));
+                    VLine(mem, A, cur.Mean, G.Rgb(61, 214, 198), 2);
+                    Dot(mem, A, cur.Mean, model.ProfileAt(cur.Mean), G.Rgb(22, 27, 37), G.Rgb(120, 170, 255), Gui.S(6));
+                    Dot(mem, A, cur.Mean, cur.Target, G.Rgb(61, 214, 198), G.Rgb(30, 120, 112), Gui.S(6));
                 }
             }
             // ---- B: tone curve applied now ----
@@ -120,14 +121,14 @@ namespace AblOverlay
             {
                 var ix = new List<double>(); var iy = new List<double>();
                 for (double v = 0; v <= ymax; v += ymax / 100.0) { ix.Add(v); iy.Add(v); }
-                Line(mem, B, ix, iy, G.Rgb(190, 190, 190), 1);
+                Line(mem, B, ix, iy, G.Rgb(74, 84, 102), 1);
                 var xs = new List<double>(); var ys = new List<double>();
                 if (ramp != null)
                     for (int i = 0; i < 256; i++) { double x = LutModel.PqToNits(i / 255.0); if (x > ymax * 1.02) break; xs.Add(x); ys.Add(LutModel.PqToNits(ramp[i] / 65535.0)); }
                 else { xs.AddRange(ix); ys.AddRange(iy); }
-                Line(mem, B, xs, ys, G.Rgb(220, 70, 40), Math.Max(2, Gui.S(2)));
-                HLine(mem, B, D, G.Rgb(200, 200, 200), 2);
-                if (live) { VLine(mem, B, cur.PeakCh, G.Rgb(60, 160, 60), 2); G.SetTextColor(mem, G.Rgb(60, 130, 60)); Txt(mem, PX(B, cur.PeakCh) + Gui.S(4), B.Y0 + Gui.S(4), "frame peak " + N0(cur.PeakCh)); }
+                Line(mem, B, xs, ys, G.Rgb(255, 122, 122), Math.Max(2, Gui.S(2)));
+                HLine(mem, B, D, G.Rgb(58, 67, 87), 2);
+                if (live) { VLine(mem, B, cur.PeakCh, G.Rgb(61, 214, 198), 2); G.SetTextColor(mem, G.Rgb(40, 150, 140)); Txt(mem, PX(B, cur.PeakCh) + Gui.S(4), B.Y0 + Gui.S(4), "frame peak " + N0(cur.PeakCh)); }
             }
             // ---- C: history ----
             Pl C = new Pl { X0 = Gui.S(62), Y0 = top + topH + Gui.S(62), X1 = cw - m, Y1 = top + topH + Gui.S(62) + Gui.S(190), Xmin = -HistorySec, Xmax = 0, Ymin = 0, Ymax = ymax };
@@ -136,15 +137,15 @@ namespace AblOverlay
             {
                 var tx = new List<double>(); var a1 = new List<double>(); var a2 = new List<double>(); var a3 = new List<double>();
                 foreach (var q in s) { tx.Add(q.T - cur.T); a1.Add(q.Mean); a2.Add(q.PeakCh); a3.Add(q.Target); }
-                Line(mem, C, tx, a1, G.Rgb(30, 110, 220), 1); Line(mem, C, tx, a2, G.Rgb(220, 70, 40), 1); Line(mem, C, tx, a3, G.Rgb(40, 170, 60), Math.Max(2, Gui.S(2)));
+                Line(mem, C, tx, a1, G.Rgb(120, 170, 255), 1); Line(mem, C, tx, a2, G.Rgb(255, 122, 122), 1); Line(mem, C, tx, a3, G.Rgb(61, 214, 198), Math.Max(2, Gui.S(2)));
             }
             { int lx = C.X0 + Gui.S(8), ly = C.Y0 + Gui.S(4);
-              G.SetTextColor(mem, G.Rgb(30, 110, 220)); Txt(mem, lx, ly, "mean");
-              G.SetTextColor(mem, G.Rgb(220, 70, 40)); Txt(mem, lx + Gui.S(60), ly, "frame peak (brightest channel)");
-              G.SetTextColor(mem, G.Rgb(40, 170, 60)); Txt(mem, lx + Gui.S(260), ly, "curve_like (allowed peak)"); }
+              G.SetTextColor(mem, G.Rgb(120, 170, 255)); Txt(mem, lx, ly, "mean");
+              G.SetTextColor(mem, G.Rgb(255, 122, 122)); Txt(mem, lx + Gui.S(60), ly, "frame peak (brightest channel)");
+              G.SetTextColor(mem, G.Rgb(61, 214, 198)); Txt(mem, lx + Gui.S(260), ly, "curve_like (allowed peak)"); }
 
             // ---- readout ----
-            G.SetTextColor(mem, G.Rgb(20, 20, 20));
+            G.SetTextColor(mem, G.Rgb(234, 239, 247));
             int ty = C.Y1 + Gui.S(34);
             if (!live)
                 Txt(mem, m, ty, "No data: set Mode to LUT and start the overlay. (Shader mode has its own debug display: Debug button / Ctrl+Alt+F11.)");
@@ -169,6 +170,7 @@ namespace AblOverlay
             {
                 switch (m)
                 {
+                    case 0x2B: case 0x133: case 0x134: case 0x138: { if (Skin.Handle(m, w, l, out IntPtr skinR)) return skinR; break; }
                     case 0xF:   // WM_PAINT
                         {
                             PAINTSTRUCT ps; IntPtr dc = G.BeginPaint(h, out ps);

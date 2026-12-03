@@ -30,7 +30,7 @@ namespace AblOverlay
             IntPtr inst = Native.GetModuleHandleW(null);
             if (!registered)
             {
-                var wc = new WNDCLASS { Proc = proc, Inst = inst, Class = "AblOverlayPoints", Icon = Gui.IconBig, Cursor = Win.LoadCursorW(IntPtr.Zero, (IntPtr)32512), Brush = (IntPtr)16 };
+                var wc = new WNDCLASS { Proc = proc, Inst = inst, Class = "AblOverlayPoints", Icon = Gui.IconBig, Cursor = Win.LoadCursorW(IntPtr.Zero, (IntPtr)32512), Brush = Skin.Bg };
                 Native.RegisterClassW(ref wc); registered = true;
             }
             int rows = Profile.Rows(win.Length);
@@ -40,6 +40,7 @@ namespace AblOverlay
             Handle = Native.CreateWindowExW(0, "AblOverlayPoints", "abl-not - profile points (experimental)", style, unchecked((int)0x80000000), unchecked((int)0x80000000), r.R - r.L, r.B - r.T, owner, IntPtr.Zero, inst, IntPtr.Zero);
             Win.SendMessageW(Handle, 0x80, (IntPtr)1, Gui.IconBig); Win.SendMessageW(Handle, 0x80, IntPtr.Zero, Gui.IconSmall);
             Build(act != null);
+            Skin.Apply(Handle);
             Native.ShowWindow(Handle, 5);
         }
 
@@ -116,6 +117,7 @@ namespace AblOverlay
             {
                 switch (m)
                 {
+                    case 0x2B: case 0x133: case 0x134: case 0x138: { if (Skin.Handle(m, w, l, out IntPtr skinR)) return skinR; break; }
                     case 0x111:
                         {
                             int id = (int)((long)w & 0xFFFF), code = (int)(((long)w >> 16) & 0xFFFF);

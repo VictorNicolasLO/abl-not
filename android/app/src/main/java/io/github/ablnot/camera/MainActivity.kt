@@ -31,7 +31,9 @@ class MainActivity : Activity() {
 
     private lateinit var texView: TextureView
     private lateinit var status: TextView
-    private lateinit var ipEdit: EditText
+    private var pcAddress = ""                       // set by Find PC (kept for next time); there is no address box any more
+    private lateinit var pcDot: View
+    private lateinit var pcState: TextView
     private lateinit var codeEdit: EditText
     private lateinit var settleEdit: EditText
     private lateinit var lockBtn: Button
@@ -50,6 +52,8 @@ class MainActivity : Activity() {
         if (checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(arrayOf(Manifest.permission.CAMERA), 1)
         }
+        pcAddress = prefs.getString("ip", "") ?: ""
+        if (pcAddress.isNotEmpty()) { pcState.text = "Last PC remembered"; }
         findPcQuiet()
     }
 
@@ -57,7 +61,7 @@ class MainActivity : Activity() {
     private fun findPcQuiet() {
         Thread {
             val found = Discovery.find(1500)
-            if (found.isNotEmpty()) runOnUiThread { ipEdit.setText(found.keys.first()) }
+            if (found.isNotEmpty()) runOnUiThread { setPc(found.keys.first(), found.values.first()) }
         }.start()
     }
 
@@ -107,10 +111,12 @@ class MainActivity : Activity() {
 
         val title = TextView(this); title.text = "abl-not camera"; title.textSize = 17f; title.setTextColor(cText); title.setTypeface(title.typeface, android.graphics.Typeface.BOLD)
         side.addView(title)
-        side.addView(label("PC address"), lp(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0f, 10))
-        ipEdit = EditText(this); ipEdit.setSingleLine(); ipEdit.hint = "192.168.1.20:8765"; styleEdit(ipEdit)
-        ipEdit.setText(prefs.getString("ip", ""))
-        side.addView(ipEdit, lp(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0f, 4))
+        val pcRow = LinearLayout(this); pcRow.orientation = LinearLayout.HORIZONTAL; pcRow.gravity = Gravity.CENTER_VERTICAL
+        pcDot = View(this); pcDot.background = shape(cMuted, 0, 6)
+        pcRow.addView(pcDot, lp(dp(10), dp(10)))
+        pcState = TextView(this); pcState.textSize = 14f; pcState.setTextColor(cMuted); pcState.text = "Looking for your PC..."
+        pcRow.addView(pcState, lp(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0f, 0, 10))
+        side.addView(pcRow, lp(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0f, 12))
         val row = LinearLayout(this); row.orientation = LinearLayout.HORIZONTAL
         codeEdit = EditText(this); codeEdit.setSingleLine(); codeEdit.hint = "code"; styleEdit(codeEdit)
         codeEdit.inputType = InputType.TYPE_CLASS_NUMBER
@@ -120,7 +126,7 @@ class MainActivity : Activity() {
         val findBtn = Button(this); findBtn.text = "Find PC"; styleButton(findBtn, false)
         findBtn.setOnClickListener { findPc() }
         row.addView(findBtn, lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f, 0, 8))
-        side.addView(row, lp(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0f, 8))
+        side.addView(row, lp(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0f, 10))
         side.addView(label("Wait after a window appears (s)"), lp(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0f, 8))
         settleEdit = EditText(this); settleEdit.setSingleLine(); settleEdit.inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL; styleEdit(settleEdit)
         settleEdit.setText(prefs.getString("settle", "4"))
@@ -150,16 +156,20 @@ class MainActivity : Activity() {
         say("Looking for abl-not on the Wi-Fi (the PC needs the Patterns window open)...")
         Thread {
             val found = Discovery.find()
-            if (found.isEmpty()) say("No PC answered. Start the test patterns (Calibrate...) on the PC, check both are on the same Wi-Fi (not a guest network), and allow abl-not in the Windows firewall. You can also type the address by hand.")
+            if (found.isEmpty()) { runOnUiThread { pcState.text = "PC not found"; pcState.setTextColor(0xFFFF7A7A.toInt()); pcDot.background = shape(0xFFFF7A7A.toInt(), 0, 6) }; say("No PC answered. Start the test patterns (Calibrate...) on the PC, check both are on the same Wi-Fi (not a guest network), and allow abl-not in the Windows firewall.") }
             else {
                 val first = found.entries.first()
-                runOnUiThread { ipEdit.setText(first.key) }
+                runOnUiThread { setPc(first.key, first.value) }
                 say("Found ${first.value.ifEmpty { first.key }} (${first.key})" + (if (found.size > 1) " and ${found.size - 1} more" else "") + ". Type the 4-digit code shown on the PC screen.")
             }
         }.start()
     }
 
-    private fun pcAddr() = ipEdit.text.toString().trim().removePrefix("http://").trimEnd('/')
+    private fun setPc(addr: String, name: String) {
+        pcAddress = addr.trim().removePrefix("http://").trimEnd('/')
+        pcState.text = "PC found" + (if (name.isNotEmpty()) ": $name" else ""); pcState.setTextColor(0xFF7FE8DB.toInt()); pcDot.background = shape(0xFF3DD6C6.toInt(), 0, 6)
+    }
+    private fun pcAddr() = pcAddress
     private fun pcClient(): PcClient = PcClient("http://" + pcAddr(), codeEdit.text.toString().trim())
 
     private fun label(t: String) = TextView(this).also { it.text = t; it.textSize = 12f; it.setTextColor(cMuted) }
@@ -251,7 +261,7 @@ class MainActivity : Activity() {
     private fun startMeasurement() {
         val r = rig ?: return say("Camera not ready.")
         val addr = pcAddr()
-        if (addr.isEmpty()) return say("Enter the PC address first (or tap Find PC).")
+        if (addr.isEmpty()) return say("Tap Find PC first (the test patterns must be running on the PC).")
         val client = pcClient()
         if (codeEdit.text.toString().trim().length < 4) return say("Enter the 4-digit code shown on the PC.")
         if (!locked) { r.lockManual(); locked = true; runOnUiThread { lockBtn.text = "Unlock (auto focus)" } }
