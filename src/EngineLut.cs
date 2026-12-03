@@ -99,7 +99,7 @@ float2 main(float4 pos : SV_Position) : SV_Target
                 rel.Add(vs); Com.Rel(vsBlob);
                 BD bd = new BD { ByteWidth = 32, Bind = 4 }; IntPtr cbuf;
                 Com.Ck(((delegate* unmanaged[Stdcall]<IntPtr, BD*, IntPtr, IntPtr*, int>)Com.S(dev, 3))(dev, &bd, IntPtr.Zero, &cbuf), "CreateBuffer"); rel.Add(cbuf);
-                float* cb = stackalloc float[8]; cb[0] = 0.2126f; cb[1] = 0.7152f; cb[2] = 0.0722f; cb[3] = 0; ((int*)cb)[4] = W; ((int*)cb)[5] = H; cb[6] = 0; cb[7] = 0;
+                float* cb = stackalloc float[8]; cb[0] = 0.2126f; cb[1] = 0.7152f; cb[2] = 0.0722f; if (cfg.UseChannelWeights) { var cw = Calib.ParseWeights(cfg.ChannelWeights); cb[0] = (float)cw[0]; cb[1] = (float)cw[1]; cb[2] = (float)cw[2]; } cb[3] = 0; ((int*)cb)[4] = W; ((int*)cb)[5] = H; cb[6] = 0; cb[7] = 0;
                 ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, uint, void*, void*, uint, uint, void>)Com.S(ctx, 48))(ctx, cbuf, 0, null, cb, 0, 0);
                 ((delegate* unmanaged[Stdcall]<IntPtr, uint, void>)Com.S(ctx, 24))(ctx, 4);
                 ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, IntPtr*, uint, void>)Com.S(ctx, 11))(ctx, vs, null, 0);

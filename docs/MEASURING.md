@@ -77,3 +77,14 @@ After calibrating, start the overlay (or LUT mode), open **Calibrate** and press
 The analyzer compares each scene with the smallest window of the same level (which should show the true level). Where the compensation does not hold the brightness, it corrects the profile and, where the curve cannot follow the corrected shape, inserts extra points (adaptive, up to 128). Press **Use as new calibrated profile** and repeat until the largest deviation is small.
 
 Assumptions: mean-brightness estimation mode, low-level lift roughly linear, small glare bias on large windows.
+
+## Channel power weights (optional)
+
+The panel's ABL limits the power load, and red, green and blue cost different power. Instead of plain luma, the scene load can be measured as `wR*R + wG*G + wB*B` (weights sum to 1, so white behaves as before).
+
+1. Do the normal white calibration (compensation OFF).
+2. In **Calibrate**, pick **color = Red**, press **Start test patterns**, run the phone app, stop. Repeat for **Green** and **Blue**. Use a high pattern level (3000+ nits): a lone color window has to be driven hard enough for ABL to limit it.
+3. Press **Fit channel weights**. It uses the newest white, red, green and blue folders. The raw weights should sum to about 1 (the notes warn if not). If one channel is never power-limited its weight is taken as 1 minus the other two.
+4. Tick **Use channel weights**. It applies to the shader overlay (UsePowerWeights / WeightR/G/B are set) and to LUT mode. Unticked, nothing changes.
+
+The phone reads the Bayer red/green/blue photosites separately, so a red window is measured by its red sites only.
