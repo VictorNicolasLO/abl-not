@@ -153,7 +153,6 @@ namespace AblOverlay
             y += 32;
             Make(hMain, "STATIC", "Display", 0, 0, 14, y + 4, 120, 20, 0);
             cbDisplay = Make(hMain, "COMBOBOX", "", 0x3 | 0x200000 | 0x10000, 0, 138, y, 300, 220, ID_DISPLAY);
-            Make(hMain, "BUTTON", "Patterns...", 0x10000, 0, 446, y - 1, 106, 26, ID_PATTERNS);
             y += 38;
 
             Make(hMain, "BUTTON", "Options", 0x7, 0, 12, y, 542, 150, 0);
@@ -298,7 +297,7 @@ namespace AblOverlay
             Refresh();
         }
         // measurement test patterns: windows of different size on black, full screen on the selected display
-        static void StartPatterns()
+        public static void StartPatterns()
         {
             if (Engine.PatRunning) { Engine.StopPatterns(); Refresh(); return; }
             bool was = Engine.Running; if (was) Engine.Stop();

@@ -46,9 +46,9 @@ namespace AblOverlay
         static bool registered;
         static Config cfg;
 
-        const int ID_FOLDER = 9101, ID_REFRESH = 9102, ID_ANCHOR = 9103, ID_ANCHORNITS = 9104, ID_ANALYZE = 9105, ID_VAL = 9200, ID_NOTES = 9120, ID_APPLY = 9130, ID_CLOSE = 9131;
+        const int ID_FOLDER = 9101, ID_REFRESH = 9102, ID_ANCHOR = 9103, ID_ANCHORNITS = 9104, ID_ANALYZE = 9105, ID_VAL = 9200, ID_NOTES = 9120, ID_APPLY = 9130, ID_CLOSE = 9131, ID_PATS = 9140, ID_PATSTATUS = 9141;
         const uint WM_DONE = 0x8001;
-        static IntPtr cbFolder, cbAnchor, edAnchor, lblNotes, btnAnalyze, btnApply;
+        static IntPtr btnPats, lblPats, cbFolder, cbAnchor, edAnchor, lblNotes, btnAnalyze, btnApply;
         static IntPtr[] edVal = new IntPtr[10];
         static double xmin = 1;
         static List<string> folders = new List<string>();
@@ -83,17 +83,32 @@ namespace AblOverlay
                 Native.RegisterClassW(ref wc); registered = true;
             }
             const uint style = 0x00CA0000 | 0x02000000;   // caption, system menu, minimize box, clip children
-            RECT r = new RECT { L = 0, T = 0, R = Gui.S(724), B = Gui.S(624 + 30 * ((N + 4) / 5)) };
+            RECT r = new RECT { L = 0, T = 0, R = Gui.S(724), B = Gui.S(676 + 30 * ((N + 4) / 5)) };
             Win.AdjustWindowRectEx(ref r, style, false, 0);
             Handle = Native.CreateWindowExW(0, "AblOverlayCalib", "abl-not - calibrate the ABL profile", style, unchecked((int)0x80000000), unchecked((int)0x80000000), r.R - r.L, r.B - r.T, owner, IntPtr.Zero, inst, IntPtr.Zero);
             Win.SendMessageW(Handle, 0x80, (IntPtr)1, Gui.IconBig); Win.SendMessageW(Handle, 0x80, IntPtr.Zero, Gui.IconSmall);
             Build();
+            Win.SetTimer(Handle, (IntPtr)1, 500, IntPtr.Zero);
             Native.ShowWindow(Handle, 5);
         }
+
+        static void UpdatePats()
+        {
+            bool run = Engine.PatRunning;
+            string bt = run ? "Stop test patterns" : "Start test patterns";
+            if (bt != lastBtn) { lastBtn = bt; Win.SetWindowTextW(btnPats, bt); }
+            string st = run ? (Engine.PatStatus + (Engine.PhoneConnected ? "  |  phone connected, " + Engine.PhoneFiles + " photos" : "  |  waiting for the phone")) : (Engine.Status.StartsWith("Error") ? Engine.Status : "Shows the " + N + " window sizes full screen; open the phone app and point it at the monitor.");
+            if (st != lastSt) { lastSt = st; Win.SetWindowTextW(lblPats, st); }
+        }
+        static string lastBtn = "", lastSt = "";
 
         static void Build()
         {
             IntPtr hw = Handle; int y = 14;
+            Gui.Make(hw, "STATIC", "1. Photos", 0, 0, 14, y + 4, 110, 20, 0);
+            btnPats = Gui.Make(hw, "BUTTON", Engine.PatRunning ? "Stop test patterns" : "Start test patterns", 0x10000, 0, 130, y - 1, 170, 28, ID_PATS);
+            lblPats = Gui.Make(hw, "STATIC", "Shows the " + N + " window sizes full screen; open the phone app and point it at the monitor.", 0, 0, 310, y + 1, 400, 34, ID_PATSTATUS);
+            y += 44;
             Gui.Make(hw, "STATIC", "Capture folder", 0, 0, 14, y + 4, 110, 20, 0);
             cbFolder = Gui.Make(hw, "COMBOBOX", "", 0x3 | 0x200000 | 0x10000, 0, 130, y, 430, 220, ID_FOLDER);
             Gui.Make(hw, "BUTTON", "Refresh", 0x10000, 0, 574, y - 1, 130, 26, ID_REFRESH);
@@ -120,7 +135,7 @@ namespace AblOverlay
             y += 24;
             lblNotes = Gui.Make(hw, "EDIT", "", 0x4 | 0x800 | 0x200000 | 0x40 | 0x10000, 0x200, 14, y, 696, 92, ID_NOTES);
             Win.SendMessageW(lblNotes, 0xC5, (IntPtr)0x7FFFFFFF, IntPtr.Zero);
-            SetNotes("Take the photos with the phone app first (Patterns... on the PC, then the app). Pick the folder and press 'Analyze photos'. You can also use this window to edit the profile by hand.");
+            SetNotes("Take the photos with the phone app first ("Start test patterns" in this window, then the phone app). Pick the folder and press 'Analyze photos'. You can also use this window to edit the profile by hand.");
             y += 100;
             btnApply = Gui.Make(hw, "BUTTON", "Use as new calibrated profile", 0x10000, 0, 14, y, 250, 32, ID_APPLY);
             Gui.Make(hw, "BUTTON", "Close", 0x10000, 0, 604, y, 106, 32, ID_CLOSE);
@@ -343,7 +358,8 @@ namespace AblOverlay
                     case 0x111:   // WM_COMMAND
                         {
                             int id = (int)((long)w & 0xFFFF), code = (int)(((long)w >> 16) & 0xFFFF);
-                            if (id == ID_ANALYZE && code == 0) Analyze();
+                            if (id == ID_PATS && code == 0) { Gui.StartPatterns(); lastBtn = ""; UpdatePats(); }
+                            else if (id == ID_ANALYZE && code == 0) Analyze();
                             else if (id == ID_REFRESH && code == 0) FillFolders();
                             else if (id == ID_APPLY && code == 0) Apply();
                             else if (id == ID_CLOSE && code == 0) Win.DestroyWindow(h);
@@ -354,9 +370,10 @@ namespace AblOverlay
                             }
                             return IntPtr.Zero;
                         }
+                    case 0x113: UpdatePats(); return IntPtr.Zero;   // WM_TIMER
                     case WM_DONE: Done(); return IntPtr.Zero;
                     case 0x2:     // WM_DESTROY
-                        Handle = IntPtr.Zero; return IntPtr.Zero;
+                        Win.KillTimer(h, (IntPtr)1); Handle = IntPtr.Zero; return IntPtr.Zero;
                 }
             }
             catch (Exception e) { Log.Write("Calibration window error: " + e.Message); }

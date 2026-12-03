@@ -4,7 +4,7 @@ import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 
-/** Talks to the abl-not PC app (pattern window must be open: Patterns... button). */
+/** Talks to the abl-not PC app (pattern window must be open: Calibrate... > Start test patterns). */
 class PcClient(private val base: String, private val code: String = "") {
 
     private fun open(path: String, method: String): HttpURLConnection {

@@ -73,7 +73,7 @@ namespace AblOverlay
             }
             y += 30 * ((win.Length + 4) / 5) + 6;
             lblNote = Gui.Make(hw, "STATIC", custom
-                ? "Peak nits for each window size (edit live). New points start on the curve through your current profile; measure them with Patterns... + the phone app."
+                ? "Peak nits for each window size (edit live). New points start on the curve through your current profile; measure them with Calibrate... (test patterns + the phone app)."
                 : "Built-in profile: each shader uses its own points (8 for most, 5 for the Classic ones). Choose a template or type a list to switch to custom points.",
                 0, 0, 14, y, 690, 36, 0);
             y += 44;

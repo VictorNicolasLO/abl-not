@@ -24,7 +24,7 @@ import kotlin.math.roundToLong
 
 /**
  * abl-not camera: photographs the abl-not test patterns (RAW, manual exposure) and sends the files to the PC.
- * 1. On the PC: abl-not > Patterns... (the status line shows the address).
+ * 1. On the PC: abl-not > Calibrate... > Start test patterns (the status line shows the address).
  * 2. Here: the PC is found automatically (or tap "Find PC"); type the 4-digit code shown on the PC, point the phone at the middle of the screen (tripod), tap "Lock focus", then "Start measurement".
  */
 class MainActivity : Activity() {
@@ -93,7 +93,7 @@ class MainActivity : Activity() {
         startBtn = Button(this); startBtn.text = "2. Start measurement"
         startBtn.setOnClickListener { if (worker?.isAlive == true) stopReq = true else startMeasurement() }
         side.addView(startBtn)
-        status = TextView(this); status.text = "Open Patterns... in abl-not on the PC: it shows the address and a 4-digit code. This app finds the PC by itself; type the code, aim at the centre of the screen."
+        status = TextView(this); status.text = "Open Calibrate... in abl-not and start the test patterns on the PC: it shows the address and a 4-digit code. This app finds the PC by itself; type the code, aim at the centre of the screen."
         status.gravity = Gravity.TOP
         side.addView(status, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         setContentView(root)
@@ -110,7 +110,7 @@ class MainActivity : Activity() {
         say("Looking for abl-not on the Wi-Fi (the PC needs the Patterns window open)...")
         Thread {
             val found = Discovery.find()
-            if (found.isEmpty()) say("No PC answered. Open Patterns... on the PC, check both are on the same Wi-Fi (not a guest network), and allow abl-not in the Windows firewall. You can also type the address by hand.")
+            if (found.isEmpty()) say("No PC answered. Start the test patterns (Calibrate...) on the PC, check both are on the same Wi-Fi (not a guest network), and allow abl-not in the Windows firewall. You can also type the address by hand.")
             else {
                 val first = found.entries.first()
                 runOnUiThread { ipEdit.setText(first.key) }

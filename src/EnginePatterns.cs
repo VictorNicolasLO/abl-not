@@ -45,7 +45,11 @@ namespace AblOverlay
             patThread = new Thread(() =>
             {
                 try { RunPatterns(c); }
-                catch (Exception e) { Log.Write("Patterns error: " + e.Message); PatStatus = ""; Status = "Error: " + (e.Message.Split('\n')[0]); }
+                catch (Exception e)
+                {
+                    Log.Write("Patterns error: " + e.Message); PatStatus = ""; Status = "Error: " + (e.Message.Split('\n')[0]);
+                    try { Win.MessageBoxW(IntPtr.Zero, "The test patterns could not start:\n\n" + e.Message, "abl-not - patterns", 0x10 | 0x10000); } catch { }
+                }
                 finally
                 {
                     PatRunning = false; PatIndex = -1;

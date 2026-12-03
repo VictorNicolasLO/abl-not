@@ -18,9 +18,9 @@ Reviews from sites such as RTINGS, TFTCentral, Monitors Unboxed or Tom's Hardwar
 
 Tips: do the 100 % window last (hot panel) and re-measure the first one to check drift.
 
-## Test patterns (Patterns... button)
+## Test patterns (Calibrate... > Start test patterns)
 
-The main window's **Patterns...** button stops the overlay (it comes back when you close the patterns) and shows white windows of different size, centred on black, full screen on the selected display, in HDR. Use them to read the ABL profile with a camera or a meter.
+The **Start test patterns** button in the **Calibrate...** window stops the overlay (it comes back when you close the patterns) and shows white windows of different size, centred on black, full screen on the selected display, in HDR. Use them to read the ABL profile with a camera or a meter.
 
 Keys in the pattern window: **Right / Space** next window, **Left** previous, **Home** restart, **B** black, **A** automatic sequence on/off, **Esc / Q** close.
 
@@ -68,4 +68,4 @@ By default every shader has its own built-in profile (8 points; the Classic shad
 - Each point's peak is edited in the same window (live). *Export shader (.fx)...* writes the generated shader (with your current values) into the shaders folder, e.g. `ABL_DTM_All_p20pt.fx`, so it also works in ReShade.
 - *Built-in* goes back to each shader's own points.
 
-Measuring: with custom points, *Patterns...* shows exactly those windows, so the phone app photographs them all (about 25 s per window: 20 points = 8 to 9 minutes). In *Calibrate...* only the largest window is mandatory, plus at least 4 photographed windows: windows you skip are taken from the curve through the measured ones. More points than about 12 only help when your photos are good (noise is around 3 to 5 percent), so 10 is the sensible default and 15/20 are for experiments.
+Measuring: with custom points, the test patterns show exactly those windows, so the phone app photographs them all (about 25 s per window: 20 points = 8 to 9 minutes). In *Calibrate...* only the largest window is mandatory, plus at least 4 photographed windows: windows you skip are taken from the curve through the measured ones. More points than about 12 only help when your photos are good (noise is around 3 to 5 percent), so 10 is the sensible default and 15/20 are for experiments.

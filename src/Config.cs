@@ -32,7 +32,7 @@ namespace AblOverlay
         // --- ABL profile points (experimental): "" = each shader's own built-in profile, otherwise the window sizes (% of the screen) used by the shaders, LUT mode and the measurement ---
         public string ProfileWindows { get; set; } = "";
 
-        // --- measurement test patterns (Patterns... button) ---
+        // --- measurement test patterns (Calibrate... window, "Start test patterns") ---
         public string PatternWindows { get; set; } = "1,2,5,10,15,25,35,50,75,100";   // window sizes, % of the screen area
         public double PatternLevelNits { get; set; } = 1000;                     // signal level of the white windows
         public double PatternHoldSec { get; set; } = 8;                          // auto mode: time each window stays on
