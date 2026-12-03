@@ -61,41 +61,81 @@ class MainActivity : Activity() {
         }.start()
     }
 
+    // ---- flat design: same colours, radii and type as the desktop app ----
+    private val cGround = 0xFF0B0E14.toInt(); private val cSurface = 0xFF161B25.toInt(); private val cEdge = 0xFF2A3140.toInt()
+    private val cText = 0xFFEAEFF7.toInt(); private val cMuted = 0xFF98A2B3.toInt(); private val cAccent = 0xFFFFB547.toInt(); private val cAccentInk = 0xFF1A1203.toInt()
+    private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+    private fun shape(fill: Int, stroke: Int, radiusDp: Int) = android.graphics.drawable.GradientDrawable().also {
+        it.setColor(fill); it.cornerRadius = dp(radiusDp).toFloat(); if (stroke != 0) it.setStroke(dp(1), stroke)
+    }
+    private fun styleButton(b: Button, primary: Boolean) {
+        b.isAllCaps = false; b.textSize = 15f; b.setTypeface(b.typeface, android.graphics.Typeface.BOLD)
+        b.setTextColor(if (primary) cAccentInk else cText)
+        b.background = if (primary) shape(cAccent, 0, 12) else shape(0, 0xFF3A4357.toInt(), 10)
+        b.minHeight = dp(48); b.minimumHeight = dp(48); b.stateListAnimator = null
+    }
+    private fun styleEdit(e: EditText) {
+        e.setTextColor(cText); e.setHintTextColor(cMuted); e.textSize = 15f
+        e.background = shape(cSurface, cEdge, 10); e.setPadding(dp(12), 0, dp(12), 0); e.minHeight = dp(44)
+    }
+    private fun lp(w: Int, h: Int, weight: Float = 0f, top: Int = 0, left: Int = 0) =
+        LinearLayout.LayoutParams(w, h, weight).also { it.topMargin = dp(top); it.leftMargin = dp(left) }
+
     private fun buildUi() {
         val root = LinearLayout(this); root.orientation = LinearLayout.HORIZONTAL
-        texView = TextureView(this)
-        root.addView(texView, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 3f))
-        val side = LinearLayout(this); side.orientation = LinearLayout.VERTICAL; side.setPadding(16, 16, 16, 16)
-        root.addView(side, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 2f))
+        root.setBackgroundColor(cGround); root.setPadding(dp(12), dp(12), dp(12), dp(12))
 
-        side.addView(label("PC (found automatically, or type the address shown on the PC)"))
-        ipEdit = EditText(this); ipEdit.setSingleLine(); ipEdit.hint = "192.168.1.20:8765"
+        // camera space: as large as possible, no overlay except one dismissible hint
+        val camBox = android.widget.FrameLayout(this)
+        camBox.background = shape(cSurface, cEdge, 14); camBox.clipToOutline = true
+        texView = TextureView(this)
+        camBox.addView(texView, android.widget.FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        val hint = LinearLayout(this); hint.orientation = LinearLayout.HORIZONTAL; hint.gravity = Gravity.CENTER_VERTICAL
+        hint.background = shape(0xCC0B0E14.toInt(), 0, 10); hint.setPadding(dp(14), dp(4), dp(4), dp(4))
+        val hintText = TextView(this); hintText.text = "Centre the monitor in the camera view and calibrate in a dark room."
+        hintText.setTextColor(cText); hintText.textSize = 14f
+        hint.addView(hintText, lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        val close = TextView(this); close.text = "\u2715"; close.textSize = 18f; close.setTextColor(cMuted); close.gravity = Gravity.CENTER
+        close.contentDescription = "Close message"; close.setOnClickListener { hint.visibility = View.GONE }
+        hint.addView(close, lp(dp(44), dp(44)))
+        val hlp = android.widget.FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM)
+        hlp.setMargins(dp(10), dp(10), dp(10), dp(10)); camBox.addView(hint, hlp)
+        root.addView(camBox, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 2.3f))
+
+        val side = LinearLayout(this); side.orientation = LinearLayout.VERTICAL; side.setPadding(dp(16), dp(4), dp(4), dp(4))
+        root.addView(side, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
+
+        val title = TextView(this); title.text = "abl-not camera"; title.textSize = 17f; title.setTextColor(cText); title.setTypeface(title.typeface, android.graphics.Typeface.BOLD)
+        side.addView(title)
+        side.addView(label("PC address"), lp(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0f, 10))
+        ipEdit = EditText(this); ipEdit.setSingleLine(); ipEdit.hint = "192.168.1.20:8765"; styleEdit(ipEdit)
         ipEdit.setText(prefs.getString("ip", ""))
-        side.addView(ipEdit)
+        side.addView(ipEdit, lp(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0f, 4))
         val row = LinearLayout(this); row.orientation = LinearLayout.HORIZONTAL
-        codeEdit = EditText(this); codeEdit.setSingleLine(); codeEdit.hint = "code"
+        codeEdit = EditText(this); codeEdit.setSingleLine(); codeEdit.hint = "code"; styleEdit(codeEdit)
         codeEdit.inputType = InputType.TYPE_CLASS_NUMBER
         codeEdit.filters = arrayOf(android.text.InputFilter.LengthFilter(4))
         codeEdit.setText(prefs.getString("code", ""))
-        row.addView(codeEdit, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        val findBtn = Button(this); findBtn.text = "Find PC"
+        row.addView(codeEdit, lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        val findBtn = Button(this); findBtn.text = "Find PC"; styleButton(findBtn, false)
         findBtn.setOnClickListener { findPc() }
-        row.addView(findBtn, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        side.addView(row)
-        side.addView(label("Wait after a window appears (s)"))
-        settleEdit = EditText(this); settleEdit.setSingleLine(); settleEdit.inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
+        row.addView(findBtn, lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f, 0, 8))
+        side.addView(row, lp(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0f, 8))
+        side.addView(label("Wait after a window appears (s)"), lp(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0f, 8))
+        settleEdit = EditText(this); settleEdit.setSingleLine(); settleEdit.inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL; styleEdit(settleEdit)
         settleEdit.setText(prefs.getString("settle", "4"))
-        side.addView(settleEdit)
+        side.addView(settleEdit, lp(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0f, 4))
 
-        lockBtn = Button(this); lockBtn.text = "1. Lock focus + manual"
+        lockBtn = Button(this); lockBtn.text = "1. Lock focus + manual"; styleButton(lockBtn, false)
         lockBtn.setOnClickListener { toggleLock() }
-        side.addView(lockBtn)
-        startBtn = Button(this); startBtn.text = "2. Start measurement"
+        side.addView(lockBtn, lp(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0f, 12))
+        startBtn = Button(this); startBtn.text = "2. Start measurement"; styleButton(startBtn, true)
         startBtn.setOnClickListener { if (worker?.isAlive == true) stopReq = true else startMeasurement() }
-        side.addView(startBtn)
+        side.addView(startBtn, lp(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0f, 8))
         status = TextView(this); status.text = "Open Calibrate... in abl-not and start the test patterns on the PC: it shows the address and a 4-digit code. This app finds the PC by itself; type the code, aim at the centre of the screen."
-        status.gravity = Gravity.TOP
-        side.addView(status, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        status.gravity = Gravity.TOP; status.textSize = 13f; status.setTextColor(cMuted)
+        val sv = android.widget.ScrollView(this); sv.addView(status)
+        side.addView(sv, lp(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f, 8))
         setContentView(root)
 
         texView.surfaceTextureListener = object : TextureView.SurfaceTextureListener {
@@ -122,7 +162,7 @@ class MainActivity : Activity() {
     private fun pcAddr() = ipEdit.text.toString().trim().removePrefix("http://").trimEnd('/')
     private fun pcClient(): PcClient = PcClient("http://" + pcAddr(), codeEdit.text.toString().trim())
 
-    private fun label(t: String) = TextView(this).also { it.text = t; it.textSize = 12f }
+    private fun label(t: String) = TextView(this).also { it.text = t; it.textSize = 12f; it.setTextColor(cMuted) }
 
     private fun say(s: String) { runOnUiThread { status.text = s } }
 
