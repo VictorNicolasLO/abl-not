@@ -24,6 +24,7 @@ namespace AblOverlay
 
         [DllImport("kernel32.dll")] static extern bool Beep(uint freq, uint ms);
         [DllImport("user32.dll")] static extern int ShowCursor(bool show);
+        static IntPtr infoWnd, infoFont;
         static IntPtr phwnd; static bool patClassRegistered; static WndProcD patProc = PatWndProc;
 
         public static List<double> ParseWindows(string s)
@@ -157,6 +158,14 @@ float4 main(float4 pos : SV_Position) : SV_Target
                 float mk = (float)(50.0 / 80.0), lv = (float)(level / 80.0);
                 float msz = (float)Math.Max(16, Math.Round(H / 45.0)), mgap = msz * 1.33f, mx0 = msz * 0.5f;
                 if (cfg.PhoneServer) StartPhoneServer(cfg, wins);
+                if (cfg.PhoneServer && PhoneUrl.Length > 0)
+                {   // small window with the address + pairing code until a phone connects (or a key is pressed); it would disturb the measurement otherwise
+                    infoFont = Win.CreateFontW(-34, 0, 0, 0, 700, 0, 0, 0, 1, 0, 0, 5, 0, "Segoe UI");
+                    string txt = "Phone camera app\r\n" + PhoneUrl.Replace("http://", "") + "\r\nCODE   " + PhoneCode + "\r\n(the app can also find this PC by itself)";
+                    infoWnd = Native.CreateWindowExW(0x08 | 0x80 | 0x08000000, "STATIC", txt, 0x80000000 | 0x10000000 | 0x800000 | 0x1, rc.L + 40, rc.T + 40, 760, 250, IntPtr.Zero, IntPtr.Zero, inst, IntPtr.Zero);
+                    Win.SendMessageW(infoWnd, 0x30, infoFont, (IntPtr)1);
+                    Native.SetWindowPos(infoWnd, new IntPtr(-1), rc.L + 40, rc.T + 40, 760, 250, 0x10 | 0x40);
+                }
                 Log.Write("Patterns on " + dname + " " + W + "x" + H + ": " + string.Join(",", wins) + " % at " + level.ToString("0") + " nits.");
 
                 var sw = Stopwatch.StartNew();
@@ -168,6 +177,7 @@ float4 main(float4 pos : SV_Position) : SV_Target
                 {
                     while (Native.PeekMessageW(out MSG msg, IntPtr.Zero, 0, 0, 1)) { Native.TranslateMessage(ref msg); Native.DispatchMessageW(ref msg); }
                     int cmd = patCmd; patCmd = 0;
+                    if (infoWnd != IntPtr.Zero && (PhoneConnected || cmd != 0)) { Win.DestroyWindow(infoWnd); infoWnd = IntPtr.Zero; }
                     double now = sw.Elapsed.TotalSeconds;
                     if (cmd == 1) { setIdx(idx + 1); auto = false; }
                     else if (cmd == 2) { setIdx(idx - 1); auto = false; }
@@ -210,7 +220,7 @@ float4 main(float4 pos : SV_Position) : SV_Target
                     int ph = ((delegate* unmanaged[Stdcall]<IntPtr, uint, uint, int>)Com.S(sc1, 8))(sc1, 1, 0);
                     if (ph < 0 && ph != 0x087A0001) { Log.Write("Present 0x" + ph.ToString("X8")); Thread.Sleep(50); }
 
-                    PatStatus = (black ? "Black" : "Window " + wins[idx].ToString("0.##") + "% (" + (idx + 1) + "/" + wins.Count + ")") + (auto ? " - auto" : " - manual") + " | " + level.ToString("0") + " nits" + (PhoneUrl.Length > 0 ? " | phone: " + PhoneUrl : "");
+                    PatStatus = (black ? "Black" : "Window " + wins[idx].ToString("0.##") + "% (" + (idx + 1) + "/" + wins.Count + ")") + (auto ? " - auto" : " - manual") + " | " + level.ToString("0") + " nits" + (PhoneUrl.Length > 0 ? " | phone: " + PhoneUrl.Replace("http://", "") + " code " + PhoneCode : "");
                     Status = "Patterns: " + PatStatus + "  (Right/Space next, Left back, A auto, B black, Esc quit)";
                     Thread.Sleep(2);
                 }
@@ -218,6 +228,8 @@ float4 main(float4 pos : SV_Position) : SV_Target
             finally
             {
                 StopPhoneServer();
+                if (infoWnd != IntPtr.Zero) { Win.DestroyWindow(infoWnd); infoWnd = IntPtr.Zero; }
+                if (infoFont != IntPtr.Zero) { Win.DeleteObject(infoFont); infoFont = IntPtr.Zero; }
                 if (cursorHidden) ShowCursor(true);
                 for (int i = rel.Count - 1; i >= 0; i--) { try { Com.Rel(rel[i]); } catch { } }
                 if (phwnd != IntPtr.Zero) { Win.DestroyWindow(phwnd); phwnd = IntPtr.Zero; }

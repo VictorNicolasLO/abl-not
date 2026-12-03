@@ -42,7 +42,7 @@ For photos use RAW, manual and fixed ISO/shutter/white balance/focus on a tripod
 
 ## Phone camera app (Android)
 
-While the Patterns window is open, abl-not also starts a small server (default port 8765, `PhoneServer` / `PhonePort` in `abl-not.json`). The status line shows the address. The **abl-not camera** Android app (`android/`) connects to it, steps through the windows, takes a manually exposed RAW photo of each and sends them back; they are saved in `captures/<date-time>/` next to `abl-not.json`. See `android/README.md`. The server only answers while the patterns are open and accepts any device on your network, so use it on a network you trust.
+While the Patterns window is open, abl-not also starts a small server (default port 8765, `PhoneServer` / `PhonePort` in `abl-not.json`). The status line shows the address. The **abl-not camera** Android app (`android/`) connects to it, steps through the windows, takes a manually exposed RAW photo of each and sends them back; they are saved in `captures/<date-time>/` next to `abl-not.json`. See `android/README.md`. The server listens on all interfaces (0.0.0.0) only while the patterns are open. A small window on the monitor shows the address and a random 4-digit pairing code; every request must carry the code (5 wrong codes lock it for a minute), and the window closes when a phone connects. The phone app finds the PC by a UDP broadcast on port 8766 (answers carry only the port and the PC name, never the code). Photos are not encrypted on the network, so use it on a network you trust.
 
 ## Calibrate... (analyze the phone photos)
 

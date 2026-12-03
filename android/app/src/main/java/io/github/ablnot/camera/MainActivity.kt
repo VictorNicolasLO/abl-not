@@ -25,13 +25,14 @@ import kotlin.math.roundToLong
 /**
  * abl-not camera: photographs the abl-not test patterns (RAW, manual exposure) and sends the files to the PC.
  * 1. On the PC: abl-not > Patterns... (the status line shows the address).
- * 2. Here: enter the address, point the phone at the middle of the screen (tripod), tap "Lock focus", then "Start measurement".
+ * 2. Here: the PC is found automatically (or tap "Find PC"); type the 4-digit code shown on the PC, point the phone at the middle of the screen (tripod), tap "Lock focus", then "Start measurement".
  */
 class MainActivity : Activity() {
 
     private lateinit var texView: TextureView
     private lateinit var status: TextView
     private lateinit var ipEdit: EditText
+    private lateinit var codeEdit: EditText
     private lateinit var settleEdit: EditText
     private lateinit var lockBtn: Button
     private lateinit var startBtn: Button
@@ -49,6 +50,15 @@ class MainActivity : Activity() {
         if (checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(arrayOf(Manifest.permission.CAMERA), 1)
         }
+        findPcQuiet()
+    }
+
+    /** On start: look for the PC without bothering the user if it is not there yet. */
+    private fun findPcQuiet() {
+        Thread {
+            val found = Discovery.find(1500)
+            if (found.isNotEmpty()) runOnUiThread { ipEdit.setText(found.keys.first()) }
+        }.start()
     }
 
     private fun buildUi() {
@@ -58,10 +68,20 @@ class MainActivity : Activity() {
         val side = LinearLayout(this); side.orientation = LinearLayout.VERTICAL; side.setPadding(16, 16, 16, 16)
         root.addView(side, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 2f))
 
-        side.addView(label("PC address (shown in abl-not > Patterns...)"))
+        side.addView(label("PC (found automatically, or type the address shown on the PC)"))
         ipEdit = EditText(this); ipEdit.setSingleLine(); ipEdit.hint = "192.168.1.20:8765"
         ipEdit.setText(prefs.getString("ip", ""))
         side.addView(ipEdit)
+        val row = LinearLayout(this); row.orientation = LinearLayout.HORIZONTAL
+        codeEdit = EditText(this); codeEdit.setSingleLine(); codeEdit.hint = "code"
+        codeEdit.inputType = InputType.TYPE_CLASS_NUMBER
+        codeEdit.filters = arrayOf(android.text.InputFilter.LengthFilter(4))
+        codeEdit.setText(prefs.getString("code", ""))
+        row.addView(codeEdit, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        val findBtn = Button(this); findBtn.text = "Find PC"
+        findBtn.setOnClickListener { findPc() }
+        row.addView(findBtn, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        side.addView(row)
         side.addView(label("Wait after a window appears (s)"))
         settleEdit = EditText(this); settleEdit.setSingleLine(); settleEdit.inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
         settleEdit.setText(prefs.getString("settle", "4"))
@@ -73,7 +93,7 @@ class MainActivity : Activity() {
         startBtn = Button(this); startBtn.text = "2. Start measurement"
         startBtn.setOnClickListener { if (worker?.isAlive == true) stopReq = true else startMeasurement() }
         side.addView(startBtn)
-        status = TextView(this); status.text = "Open the abl-not Patterns window on the PC, enter its address and aim the phone at the centre of the screen."
+        status = TextView(this); status.text = "Open Patterns... in abl-not on the PC: it shows the address and a 4-digit code. This app finds the PC by itself; type the code, aim at the centre of the screen."
         status.gravity = Gravity.TOP
         side.addView(status, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         setContentView(root)
@@ -85,6 +105,22 @@ class MainActivity : Activity() {
             override fun onSurfaceTextureUpdated(st: SurfaceTexture) {}
         }
     }
+
+    private fun findPc() {
+        say("Looking for abl-not on the Wi-Fi (the PC needs the Patterns window open)...")
+        Thread {
+            val found = Discovery.find()
+            if (found.isEmpty()) say("No PC answered. Open Patterns... on the PC, check both are on the same Wi-Fi (not a guest network), and allow abl-not in the Windows firewall. You can also type the address by hand.")
+            else {
+                val first = found.entries.first()
+                runOnUiThread { ipEdit.setText(first.key) }
+                say("Found ${first.value.ifEmpty { first.key }} (${first.key})" + (if (found.size > 1) " and ${found.size - 1} more" else "") + ". Type the 4-digit code shown on the PC screen.")
+            }
+        }.start()
+    }
+
+    private fun pcAddr() = ipEdit.text.toString().trim().removePrefix("http://").trimEnd('/')
+    private fun pcClient(): PcClient = PcClient("http://" + pcAddr(), codeEdit.text.toString().trim())
 
     private fun label(t: String) = TextView(this).also { it.text = t; it.textSize = 12f }
 
@@ -139,12 +175,13 @@ class MainActivity : Activity() {
         }
         lockBtn.isEnabled = false
         say("Showing a bright window on the PC so autofocus has something to lock on...")
-        val addr = ipEdit.text.toString().trim().removePrefix("http://").trimEnd('/')
+        val addr = pcAddr()
+        val client = pcClient()
         Thread {
             // an OLED black screen cannot be focused on: ask the PC for a mid-size white window first
             if (addr.isNotEmpty()) {
                 try {
-                    val pc = PcClient("http://$addr")
+                    val pc = client
                     val wins = pc.state().getJSONArray("windows")
                     var best = 0; var bd = Double.MAX_VALUE
                     for (i in 0 until wins.length()) { val d = Math.abs(wins.getDouble(i) - 25.0); if (d < bd) { bd = d; best = i } }
@@ -168,17 +205,19 @@ class MainActivity : Activity() {
 
     private fun startMeasurement() {
         val r = rig ?: return say("Camera not ready.")
-        val addr = ipEdit.text.toString().trim().removePrefix("http://").trimEnd('/')
-        if (addr.isEmpty()) return say("Enter the PC address first.")
+        val addr = pcAddr()
+        if (addr.isEmpty()) return say("Enter the PC address first (or tap Find PC).")
+        val client = pcClient()
+        if (codeEdit.text.toString().trim().length < 4) return say("Enter the 4-digit code shown on the PC.")
         if (!locked) { r.lockManual(); locked = true; runOnUiThread { lockBtn.text = "Unlock (auto focus)" } }
         val settle = settleEdit.text.toString().replace(',', '.').toDoubleOrNull() ?: 4.0
-        prefs.edit().putString("ip", addr).putString("settle", settle.toString()).apply()
+        prefs.edit().putString("ip", addr).putString("code", codeEdit.text.toString().trim()).putString("settle", settle.toString()).apply()
         stopReq = false
         startBtn.text = "Stop"
         worker = Thread {
-            try { measure(r, PcClient("http://$addr"), settle) }
+            try { measure(r, client, settle) }
             catch (e: Exception) { say("Error: ${e.message}") }
-            finally { try { PcClient("http://$addr").cmd("black") } catch (_: Exception) {}; runOnUiThread { startBtn.text = "2. Start measurement" } }
+            finally { try { client.cmd("black") } catch (_: Exception) {}; runOnUiThread { startBtn.text = "2. Start measurement" } }
         }.also { it.start() }
     }
 

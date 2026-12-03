@@ -18,6 +18,10 @@ namespace AblOverlay
         public static volatile string PhoneUrl = "";
         public static volatile string CaptureDir = "";
         public static volatile int PhoneFiles;
+        public static volatile string PhoneCode = "";         // 4-digit pairing code the phone has to send
+        public static volatile bool PhoneConnected;           // a phone has authenticated
+        public const int DiscoveryPort = 8766;                // UDP: the phone app broadcasts "ABLNOT?" and gets "ABLNOT1 <port> <pc name>"
+        static UdpClient phoneUdp; static Thread udpThread; static int badCodes; static long lockUntil;
         static List<double> patWins = new List<double>();
 
         public static List<string> LocalAddresses()
@@ -44,7 +48,8 @@ namespace AblOverlay
         static void StartPhoneServer(Config cfg, List<double> wins)
         {
             StopPhoneServer();
-            patWins = wins; PhoneFiles = 0; phoneStop = false;
+            patWins = wins; PhoneFiles = 0; phoneStop = false; PhoneConnected = false; badCodes = 0; lockUntil = 0;
+            PhoneCode = System.Security.Cryptography.RandomNumberGenerator.GetInt32(10000).ToString("0000");
             string root = Path.Combine(Path.GetDirectoryName(Paths.ConfigPath) ?? Paths.Base, "captures");
             CaptureDir = Path.Combine(root, DateTime.Now.ToString("yyyyMMdd-HHmmss"));
             int port = cfg.PhonePort;
@@ -56,7 +61,8 @@ namespace AblOverlay
             catch (Exception e) { Log.Write("Phone server could not start on port " + port + ": " + e.Message); PhoneUrl = ""; phoneSrv = null; return; }
             var addrs = LocalAddresses();
             PhoneUrl = addrs.Count > 0 ? "http://" + addrs[0] + ":" + port : "port " + port;
-            Log.Write("Phone server listening: " + PhoneUrl + (addrs.Count > 1 ? " (other addresses: " + string.Join(", ", addrs.GetRange(1, addrs.Count - 1)) + ")" : "") + "; photos go to " + CaptureDir);
+            StartDiscovery(port);
+            Log.Write("Phone server listening (0.0.0.0:" + port + "): " + PhoneUrl + ", pairing code " + PhoneCode + (addrs.Count > 1 ? " (other addresses: " + string.Join(", ", addrs.GetRange(1, addrs.Count - 1)) + ")" : "") + "; photos go to " + CaptureDir);
             var srv = phoneSrv;
             phoneThread = new Thread(() =>
             {
@@ -70,9 +76,34 @@ namespace AblOverlay
             phoneThread.Start();
         }
 
+        static void StartDiscovery(int port)
+        {
+            try
+            {
+                var u = new UdpClient(new IPEndPoint(IPAddress.Any, DiscoveryPort)); phoneUdp = u;
+                string reply = "ABLNOT1 " + port + " " + Environment.MachineName;
+                udpThread = new Thread(() =>
+                {
+                    while (!phoneStop)
+                    {
+                        try
+                        {
+                            var ep = new IPEndPoint(IPAddress.Any, 0); byte[] b = u.Receive(ref ep);
+                            if (Encoding.ASCII.GetString(b).StartsWith("ABLNOT?")) { byte[] r = Encoding.UTF8.GetBytes(reply); u.Send(r, r.Length, ep); }
+                        }
+                        catch { if (phoneStop) break; Thread.Sleep(50); }
+                    }
+                }) { IsBackground = true, Name = "AblPhoneDiscovery" };
+                udpThread.Start();
+            }
+            catch (Exception e) { Log.Write("Phone discovery (UDP " + DiscoveryPort + ") not available: " + e.Message); phoneUdp = null; }
+        }
+
         static void StopPhoneServer()
         {
             phoneStop = true;
+            try { if (phoneUdp != null) phoneUdp.Close(); } catch { }
+            phoneUdp = null;
             try { if (phoneSrv != null) phoneSrv.Stop(); } catch { }
             phoneSrv = null; PhoneUrl = "";
         }
@@ -113,7 +144,21 @@ namespace AblOverlay
             foreach (var kv in query.Split('&')) { int e = kv.IndexOf('='); if (e > 0) q[kv.Substring(0, e)] = Uri.UnescapeDataString(kv.Substring(e + 1)); }
 
             string body = "{\"ok\":false,\"error\":\"not found\"}"; int code = 404;
-            if (path == "/state") { body = StateJson(); code = 200; }
+            bool authed = false;
+            if (path != "/")
+            {
+                string sent; if (!hdr.TryGetValue("X-Code", out sent)) q.TryGetValue("code", out sent);
+                long now = Environment.TickCount64;
+                if (now < lockUntil) { body = "{\"ok\":false,\"error\":\"too many wrong codes, wait a minute\"}"; code = 429; path = "/denied"; }
+                else if (sent == PhoneCode && PhoneCode.Length > 0) { authed = true; badCodes = 0; PhoneConnected = true; }
+                else
+                {
+                    if (++badCodes >= 5) { lockUntil = now + 60000; badCodes = 0; Log.Write("Phone: 5 wrong pairing codes, locked for 60 s"); }
+                    body = "{\"ok\":false,\"error\":\"wrong code\"}"; code = 401; path = "/denied";
+                }
+            }
+            if (!authed && path == "/denied") { }
+            else if (path == "/state") { body = StateJson(); code = 200; }
             else if (path == "/cmd")
             {
                 string cmd; q.TryGetValue("c", out cmd); cmd = cmd ?? "";
@@ -141,7 +186,7 @@ namespace AblOverlay
             }
             else if (path == "/") { body = "{\"ok\":true,\"app\":\"abl-not\"}"; code = 200; }
             byte[] bb = Encoding.UTF8.GetBytes(body);
-            string head = "HTTP/1.1 " + code + (code == 200 ? " OK" : " Error") + "\r\nContent-Type: application/json\r\nContent-Length: " + bb.Length + "\r\nConnection: close\r\n\r\n";
+            string head = "HTTP/1.1 " + code + (code == 200 ? " OK" : code == 401 ? " Unauthorized" : " Error") + "\r\nContent-Type: application/json\r\nContent-Length: " + bb.Length + "\r\nConnection: close\r\n\r\n";
             byte[] hh = Encoding.ASCII.GetBytes(head); ns.Write(hh, 0, hh.Length); ns.Write(bb, 0, bb.Length); ns.Flush();
         }
     }

@@ -5,21 +5,23 @@ import java.net.HttpURLConnection
 import java.net.URL
 
 /** Talks to the abl-not PC app (pattern window must be open: Patterns... button). */
-class PcClient(private val base: String) {
+class PcClient(private val base: String, private val code: String = "") {
 
     private fun open(path: String, method: String): HttpURLConnection {
         val c = URL(base + path).openConnection() as HttpURLConnection
         c.requestMethod = method
         c.connectTimeout = 5000
         c.readTimeout = 30000
+        c.setRequestProperty("X-Code", code)
         return c
     }
 
     private fun read(c: HttpURLConnection): JSONObject {
-        val code = c.responseCode
-        val text = (if (code < 400) c.inputStream else c.errorStream).bufferedReader().use { it.readText() }
+        val rc = c.responseCode
+        val text = (if (rc < 400) c.inputStream else c.errorStream).bufferedReader().use { it.readText() }
         c.disconnect()
-        if (code >= 400) throw RuntimeException("PC answered $code: $text")
+        if (rc == 401) throw RuntimeException("wrong pairing code (see the code shown on the PC)")
+        if (rc >= 400) throw RuntimeException("PC answered $rc: $text")
         return JSONObject(text)
     }
 
