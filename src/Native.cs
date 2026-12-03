@@ -103,6 +103,7 @@ namespace AblOverlay
         [DllImport("user32.dll")] public static extern int SetScrollInfo(IntPtr h, int bar, ref SCROLLINFO si, bool redraw);
         [DllImport("user32.dll")] public static extern bool GetScrollInfo(IntPtr h, int bar, ref SCROLLINFO si);
         [DllImport("user32.dll")] public static extern bool GetClientRect(IntPtr h, out RECT r);
+        [DllImport("dwmapi.dll")] public static extern int DwmSetWindowAttribute(IntPtr h, int attr, ref int val, int size);
         [DllImport("user32.dll")] public static extern bool IsDialogMessageW(IntPtr h, ref MSG m);
         [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindowW(string cls, string title);
         [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);

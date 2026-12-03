@@ -9,7 +9,7 @@ using Microsoft.Win32;
 namespace AblOverlay
 {
     // Plain Win32 front end (no WinForms dependency): main window, tray icon, presets, options, status/log.
-    static unsafe class Gui
+    static unsafe partial class Gui
     {
         // window messages / ids
         const uint WM_COMMAND = 0x111, WM_TIMER = 0x113, WM_CLOSE = 0x10, WM_DESTROY = 0x2, WM_SIZE = 0x5, WM_SETFONT = 0x30, WM_SETICON = 0x80, WM_APP = 0x8000;
@@ -26,6 +26,7 @@ namespace AblOverlay
         static WndProcD proc = WndProc;
         static uint taskbarCreated;
         static bool dirty, updating;
+        static readonly List<IntPtr> legacy = new List<IntPtr>();   // the old native controls: kept (hidden) as the model behind the painted view
 
         // controls
         static IntPtr cbPreset, cbMode, cbShader, cbDisplay, btnStart, btnDebug, lblStatus, lblPerf, edLog, lblPresetNote;
@@ -42,6 +43,7 @@ namespace AblOverlay
         public static IntPtr Make(IntPtr parent, string cls, string text, uint style, uint ex, int x, int y, int w, int h, int id)
         {
             IntPtr c = Native.CreateWindowExW(ex, cls, text, 0x40000000 | 0x10000000 | style, S(x), S(y), S(w), S(h), parent, (IntPtr)id, Native.GetModuleHandleW(null), IntPtr.Zero);
+            if (parent == hMain && hMain != IntPtr.Zero) legacy.Add(c);
             Win.SendMessageW(c, WM_SETFONT, Font, (IntPtr)1);
             return c;
         }
@@ -89,13 +91,17 @@ namespace AblOverlay
             Native.RegisterClassW(ref wc);
 
             const uint style = 0x00C00000 | 0x00080000 | 0x00020000 | 0x02000000;   // caption, sysmenu, minimize box, clip children
-            int cw = 566, ch = 672;
+            int cw = 700, ch = 820;
+            { int avail = Win.GetSystemMetrics(1) - 90; if (S(ch) > avail) ch = Math.Max(740, (int)(avail / Sc)); }   // small screens: shorter window (the log box absorbs it)
             RECT r = new RECT { L = 0, T = 0, R = S(cw), B = S(ch) };
             Win.AdjustWindowRectEx(ref r, style, false, 0);
             hMain = Native.CreateWindowExW(0, "AblOverlayGui", "abl-not - HDR brightness compensation", style, unchecked((int)0x80000000), unchecked((int)0x80000000), r.R - r.L, r.B - r.T, IntPtr.Zero, IntPtr.Zero, wc.Inst, IntPtr.Zero);
             if (hMain == IntPtr.Zero) throw new Exception("Could not create the main window.");
             Win.SendMessageW(hMain, WM_SETICON, (IntPtr)1, IconBig); Win.SendMessageW(hMain, WM_SETICON, IntPtr.Zero, IconSmall);
+            ViewInit();
+            try { int dark = 1; Win.DwmSetWindowAttribute(hMain, 20, ref dark, 4); } catch { }   // dark title bar (Windows 10 1903+ / 11)
             BuildControls();
+            foreach (var c in legacy) if (c != hLog) Native.ShowWindow(c, 0);
             TrayAdd();
             Win.SetTimer(hMain, (IntPtr)1, 500, IntPtr.Zero);
 
@@ -186,7 +192,7 @@ namespace AblOverlay
             y += 38;
             lblPerf = Make(hMain, "STATIC", "", 0, 0, 14, y, 538, 18, 0);
             y += 24;
-            edLog = Make(hMain, "EDIT", "", 0x4 | 0x800 | 0x200000 | 0x40 | 0x10000, 0x200, 12, y, 542, 100, 0);
+            edLog = Make(hMain, "EDIT", "", 0x4 | 0x800 | 0x200000 | 0x40 | 0x10000, 0, 12, y, 542, 100, 0); hLog = edLog;
             Win.SendMessageW(edLog, 0xC5, (IntPtr)0x7FFFFFFF, IntPtr.Zero);   // EM_LIMITTEXT
 
             // fill lists
@@ -414,6 +420,7 @@ namespace AblOverlay
             bool run = Engine.Running;
             string st = run || Engine.PatRunning || Engine.Status.StartsWith("Error") ? Engine.Status : "Stopped";
             if (st != lStatus) { lStatus = st; SetText(lblStatus, "Status: " + st); }
+            InvalidateRect(hMain, IntPtr.Zero, false);
             string pf = Engine.Perf; if (pf != lPerf) { lPerf = pf; SetText(lblPerf, pf); }
             string bt = run ? "Stop overlay" : "Start overlay"; if (bt != lBtn) { lBtn = bt; SetText(btnStart, bt); }
             Win.SendMessageW(btnDebug, 0xF1, Engine.DebugOn ? (IntPtr)1 : IntPtr.Zero, IntPtr.Zero);
@@ -433,6 +440,13 @@ namespace AblOverlay
                 if (m == taskbarCreated && taskbarCreated != 0) { TrayAdd(); return IntPtr.Zero; }
                 switch (m)
                 {
+                    case 0x14: return (IntPtr)1;                                   // WM_ERASEBKGND: the view paints everything
+                    case 0xF: ViewPaint(h); return IntPtr.Zero;                    // WM_PAINT
+                    case 0x200: case 0x201: case 0x202: case 0x2A3: ViewMouse(h, m, l); return IntPtr.Zero;
+                    case 0x20: if (hover != "" && (int)((long)l & 0xFFFF) == 1) { SetCursor(Win.LoadCursorW(IntPtr.Zero, (IntPtr)32649)); return (IntPtr)1; } break;   // WM_SETCURSOR: hand over widgets
+                    case 0x133: case 0x138:                                        // log box colours
+                        if (l == hLog) { SetTextColor(w, 0x00CCBDB4); SetBkColor(w, 0x00140E0B); return brLog; }
+                        break;
                     case WM_COMMAND: OnCommand(Lo(w), Hi(w), l); return IntPtr.Zero;
                     case WM_TIMER:
                         ticks++; Refresh();
