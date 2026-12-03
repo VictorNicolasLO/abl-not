@@ -215,7 +215,7 @@ namespace AblOverlay
             Btn("points", "Edit points", L + Wd - 20 - 16 - 108, py + 32, 108, 36, false, true);
 
             // mode card
-            y = 322; bool shader = Cfg.Mode != 1; float h2 = shader ? 224 : 168;
+            y = 322; bool shader = Cfg.Mode != 1; float h2 = 224;
             Card(L, y, Wd, h2); Label("How to apply it", L + 20, y + 20);
             float sx = L + 20, sw = Wd - 40; FillRR(sx, y + 46, sw, 46, 12, Al(0x0B0E14, 100));
             string[] seg = { "LUT only", "Shader overlay" };
@@ -232,6 +232,12 @@ namespace AblOverlay
             if (shader)
             {
                 Field("shader", Paths.FriendlyName(Cfg.Shader), L + 20, y + 150, Wd - 40 - 92, 40, "Curve");
+                Btn("tune", "Tune…", L + Wd - 20 - 80, y + 150, 80, 40, false);
+            }
+            else
+            {   // LUT mode has its own parameters (tone curve, strength, tail ...): same Tune button
+                FillRR(L + 20, y + 150, Wd - 40 - 92, 40, 10, 0x0FFFFFFFu); StrokeRR(L + 20, y + 150, Wd - 40 - 92, 40, 10, 0x24FFFFFFu);
+                Text("Tone curve, strength and the other LUT settings", L + 34, y + 150, Wd - 40 - 120, 40, 14.5f, cMuted);
                 Btn("tune", "Tune…", L + Wd - 20 - 80, y + 150, 80, 40, false);
             }
 
