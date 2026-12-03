@@ -49,9 +49,10 @@ namespace AblOverlay
         const int ID_FOLDER = 9101, ID_REFRESH = 9102, ID_ANCHOR = 9103, ID_ANCHORNITS = 9104, ID_ANALYZE = 9105, ID_VAL = 9110, ID_NOTES = 9120, ID_APPLY = 9130, ID_CLOSE = 9131;
         const uint WM_DONE = 0x8001;
         static IntPtr cbFolder, cbAnchor, edAnchor, lblNotes, btnAnalyze, btnApply;
-        static IntPtr[] edVal = new IntPtr[5];
+        static IntPtr[] edVal = new IntPtr[10];
         static List<string> folders = new List<string>();
-        static double[] vals = new double[5], measured;
+        const int N = 10;
+        static double[] vals = new double[N], measured;
         static double ymaxFix; static int drag = -1; static bool updating;
         static CalibResult pending;
         static RECT GR;     // graph rectangle in client coordinates
@@ -70,8 +71,9 @@ namespace AblOverlay
         {
             if (Handle != IntPtr.Zero) { Native.ShowWindow(Handle, 9); Win.SetForegroundWindow(Handle); return; }
             cfg = c; measured = null;
-            double[] defs = { 976, 448, 355, 300, 249 };
-            for (int i = 0; i < 5; i++) vals[i] = CurrentPeak("P" + (int)Calib.Windows5[i], defs[i]);
+            int[] std = { 1, 2, 5, 10, 25, 50, 75, 100 }; double[] sdef = { 1014, 976, 748, 448, 355, 300, 271, 249 }, sv = new double[8], sw = new double[8];
+            for (int i = 0; i < 8; i++) { sw[i] = std[i]; sv[i] = CurrentPeak("P" + std[i], sdef[i]); }
+            for (int i = 0; i < N; i++) vals[i] = Math.Round(Curve.At(sw, sv, Calib.Windows[i]));
 
             IntPtr inst = Native.GetModuleHandleW(null);
             if (!registered)
@@ -80,7 +82,7 @@ namespace AblOverlay
                 Native.RegisterClassW(ref wc); registered = true;
             }
             const uint style = 0x00CA0000 | 0x02000000;   // caption, system menu, minimize box, clip children
-            RECT r = new RECT { L = 0, T = 0, R = Gui.S(724), B = Gui.S(640) };
+            RECT r = new RECT { L = 0, T = 0, R = Gui.S(724), B = Gui.S(684) };
             Win.AdjustWindowRectEx(ref r, style, false, 0);
             Handle = Native.CreateWindowExW(0, "AblOverlayCalib", "abl-not - calibrate the ABL profile", style, unchecked((int)0x80000000), unchecked((int)0x80000000), r.R - r.L, r.B - r.T, owner, IntPtr.Zero, inst, IntPtr.Zero);
             Win.SendMessageW(Handle, 0x80, (IntPtr)1, Gui.IconBig); Win.SendMessageW(Handle, 0x80, IntPtr.Zero, Gui.IconSmall);
@@ -97,21 +99,21 @@ namespace AblOverlay
             y += 36;
             Gui.Make(hw, "STATIC", "Known peak of", 0, 0, 14, y + 4, 110, 20, 0);
             cbAnchor = Gui.Make(hw, "COMBOBOX", "", 0x3 | 0x200000 | 0x10000, 0, 130, y, 80, 200, ID_ANCHOR);
-            foreach (double w in Calib.Windows5) Win.SendMessageW(cbAnchor, 0x143, IntPtr.Zero, w.ToString("0") + " %");
-            Win.SendMessageW(cbAnchor, 0x14E, IntPtr.Zero, IntPtr.Zero);
+            foreach (double w in Calib.Windows) Win.SendMessageW(cbAnchor, 0x143, IntPtr.Zero, w.ToString("0") + " %");
+            Win.SendMessageW(cbAnchor, 0x14E, (IntPtr)1, IntPtr.Zero);
             edAnchor = Gui.Make(hw, "EDIT", vals[0].ToString("0", CultureInfo.InvariantCulture), 0x10000 | 0x80, 0x200, 220, y, 70, 24, ID_ANCHORNITS);
             Gui.Make(hw, "STATIC", "nits  (a value you trust: spec sheet or a review; the photos give the shape, this gives the scale)", 0, 0, 298, y + 4, 270, 34, 0);
             btnAnalyze = Gui.Make(hw, "BUTTON", "Analyze photos", 0x10000 | 0x1, 0, 574, y - 1, 130, 28, ID_ANALYZE);
             y += 46;
             GR = new RECT { L = Gui.S(14), T = Gui.S(y), R = Gui.S(710), B = Gui.S(y + 300) };
             y += 306;
-            for (int i = 0; i < 5; i++)
+            for (int i = 0; i < N; i++)
             {
-                int x = 14 + i * 140;
-                Gui.Make(hw, "STATIC", Calib.Windows5[i].ToString("0") + " %", 0, 0, x, y + 4, 40, 20, 0);
-                edVal[i] = Gui.Make(hw, "EDIT", vals[i].ToString("0", CultureInfo.InvariantCulture), 0x10000 | 0x80, 0x200, x + 42, y, 70, 24, ID_VAL + i);
+                int x = 14 + (i % 5) * 140, yy = y + (i / 5) * 30;
+                Gui.Make(hw, "STATIC", Calib.Windows[i].ToString("0") + " %", 0, 0, x, yy + 4, 40, 20, 0);
+                edVal[i] = Gui.Make(hw, "EDIT", vals[i].ToString("0", CultureInfo.InvariantCulture), 0x10000 | 0x80, 0x200, x + 42, yy, 70, 24, ID_VAL + i);
             }
-            y += 30;
+            y += 60;
             Gui.Make(hw, "STATIC", "Drag the points up or down, or type values (peak nits of a white window of that size).", 0, 0, 14, y, 690, 20, 0);
             y += 24;
             lblNotes = Gui.Make(hw, "EDIT", "", 0x4 | 0x800 | 0x200000 | 0x40 | 0x10000, 0x200, 14, y, 696, 92, ID_NOTES);
@@ -147,7 +149,7 @@ namespace AblOverlay
             if (fi < 0 || fi >= folders.Count) { SetNotes("No capture folder yet. Run the phone app first: captures are saved in\n" + CapturesRoot); return; }
             if (!double.TryParse(Txt(edAnchor).Trim().Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out double an) || an < 20 || an > 10000) { SetNotes("Enter the known peak (nits) of the chosen window, e.g. 976."); return; }
             int ai = (int)Win.SendMessageW(cbAnchor, 0x147, IntPtr.Zero, IntPtr.Zero); if (ai < 0) ai = 0;
-            string dir = folders[fi]; double apct = Calib.Windows5[ai];
+            string dir = folders[fi]; double apct = Calib.Windows[ai];
             Win.EnableWindow(btnAnalyze, false); SetNotes("Analyzing the photos...");
             new Thread(() => { var r = Calib.Analyze(dir, apct, an); pending = r; Win.PostMessageW(Handle, WM_DONE, IntPtr.Zero, IntPtr.Zero); }) { IsBackground = true }.Start();
         }
@@ -157,10 +159,10 @@ namespace AblOverlay
             Win.EnableWindow(btnAnalyze, true);
             var r = pending; if (r == null) return;
             if (r.Error.Length > 0) { SetNotes("Could not analyze: " + r.Error); return; }
-            measured = new double[5];
-            for (int i = 0; i < 5; i++) { vals[i] = Math.Round(r.Points[i].Nits); measured[i] = vals[i]; }
+            measured = new double[N];
+            for (int i = 0; i < N && i < r.Points.Count; i++) { vals[i] = Math.Round(r.Points[i].Nits); measured[i] = vals[i]; }
             // keep the profile non-increasing with window size (measurement noise)
-            for (int i = 1; i < 5; i++) if (vals[i] > vals[i - 1]) vals[i] = vals[i - 1];
+            for (int i = 1; i < N; i++) if (vals[i] > vals[i - 1]) vals[i] = vals[i - 1];
             ShowVals();
             var sb = new StringBuilder();
             foreach (var n in r.Notes) sb.AppendLine(n);
@@ -171,7 +173,7 @@ namespace AblOverlay
         static void ShowVals()
         {
             updating = true;
-            for (int i = 0; i < 5; i++) Win.SetWindowTextW(edVal[i], vals[i].ToString("0", CultureInfo.InvariantCulture));
+            for (int i = 0; i < N; i++) Win.SetWindowTextW(edVal[i], vals[i].ToString("0", CultureInfo.InvariantCulture));
             updating = false;
         }
 
@@ -180,14 +182,15 @@ namespace AblOverlay
         // ---------------- apply ----------------
         static void Apply()
         {
-            double[] e = Curve.Eight(Calib.Windows5, vals);
+            double[] e = Curve.Eight(Calib.Windows, vals);
             int[] w8 = { 1, 2, 5, 10, 25, 50, 75, 100 };
             double dp = cfg.Params.TryGetValue("DisplayPeak", out double dpv) ? dpv : 1000;
             string stamp = DateTime.Now.ToString("yyyyMMdd_HHmmss", CultureInfo.InvariantCulture);
             string name = "Calibrated " + DateTime.Now.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture);
             var peaks = new Dictionary<string, double>();
             for (int i = 0; i < 8; i++) peaks["P" + w8[i]] = Math.Round(e[i]);
-            string note = "Measured with the abl-not phone camera app: 2/10/25/50/100 % windows" + (measured != null ? "" : " (edited by hand)") + "; 1/5/75 % interpolated from the curve.";
+            peaks["P15"] = Math.Round(vals[Array.IndexOf(Calib.Windows, 15.0)]); peaks["P35"] = Math.Round(vals[Array.IndexOf(Calib.Windows, 35.0)]);   // extra points (kept in the file; the shaders use the 8 standard windows)
+            string note = "Measured with the abl-not phone camera app (" + N + " window sizes)" + (measured != null ? "" : ", edited by hand") + ".";
             string path = null;
             try
             {
@@ -196,7 +199,7 @@ namespace AblOverlay
                 var sb = new StringBuilder();
                 sb.Append("{\n  \"name\": \"" + name + "\",\n  \"monitor\": \"" + (cfg.Display ?? "").Replace("\\", "\\\\").Replace("\"", "'") + "\",\n  \"notes\": \"" + note + "\",\n");
                 sb.Append("  \"displayPeak\": " + dp.ToString("0.#", CultureInfo.InvariantCulture) + ",\n  \"peaks\": {\n");
-                for (int i = 0; i < 8; i++) sb.Append("    \"" + w8[i] + "\": " + peaks["P" + w8[i]].ToString("0", CultureInfo.InvariantCulture) + (i < 7 ? "," : "") + "\n");
+                for (int i = 0; i < N; i++) { int pw = (int)Calib.Windows[i]; sb.Append("    \"" + pw + "\": " + peaks["P" + pw].ToString("0", CultureInfo.InvariantCulture) + (i < N - 1 ? "," : "") + "\n"); }
                 sb.Append("  }\n}\n");
                 File.WriteAllText(path, sb.ToString());
                 Presets.Reload();
@@ -204,7 +207,7 @@ namespace AblOverlay
             catch (Exception ex) { Log.Write("Could not save the preset file: " + ex.Message); path = null; }
             Gui.ApplyCalibrated(path != null ? name : null, peaks);
             Win.MessageBoxW(Handle, path != null
-                ? "Profile \"" + name + "\" is now selected and active.\n\nSaved as:\n" + path + "\n\n1 % = " + peaks["P1"] + ", 5 % = " + peaks["P5"] + ", 75 % = " + peaks["P75"] + " nits (from the curve)."
+                ? "Profile \"" + name + "\" is now selected and active.\n\nSaved as:\n" + path
                 : "Applied as the Custom profile (the presets folder is not writable, so no file was saved).",
                 "abl-not", 0x40);
         }
@@ -260,7 +263,7 @@ namespace AblOverlay
             for (int i = 0; i <= N; i++)
             {
                 double pct = Math.Exp(Math.Log(100.0) * i / N);
-                double v = Math.Max(0, Math.Min(ymax, Curve.At(Calib.Windows5, vals, pct)));
+                double v = Math.Max(0, Math.Min(ymax, Curve.At(Calib.Windows, vals, pct)));
                 pts[i].X = PX(p, pct); pts[i].Y = PY(p, v);
             }
             G.Polyline(mem, pts, N + 1);
@@ -270,15 +273,15 @@ namespace AblOverlay
             if (measured != null)
             {
                 IntPtr gp = G.CreatePen(0, 1, G.Rgb(150, 150, 150)); G.SelectObject(mem, gp); IntPtr nb = Win.GetStockObject(5); IntPtr ob = G.SelectObject(mem, nb);
-                for (int i = 0; i < 5; i++) { int x = PX(p, Calib.Windows5[i]), y = PY(p, measured[i]); G.Ellipse(mem, x - rad, y - rad, x + rad, y + rad); }
+                for (int i = 0; i < N; i++) { int x = PX(p, Calib.Windows[i]), y = PY(p, measured[i]); G.Ellipse(mem, x - rad, y - rad, x + rad, y + rad); }
                 G.SelectObject(mem, ob); G.SelectObject(mem, curvePen); G.DeleteObject(gp);
             }
             IntPtr ptBrush = G.CreateSolidBrush(G.Rgb(245, 140, 20)), ptPen = G.CreatePen(0, 1, G.Rgb(150, 70, 0));
             G.SelectObject(mem, ptPen); IntPtr ob2 = G.SelectObject(mem, ptBrush);
             G.SetTextColor(mem, G.Rgb(20, 20, 20));
-            for (int i = 0; i < 5; i++)
+            for (int i = 0; i < N; i++)
             {
-                int x = PX(p, Calib.Windows5[i]), y = PY(p, vals[i]);
+                int x = PX(p, Calib.Windows[i]), y = PY(p, vals[i]);
                 G.Ellipse(mem, x - rad, y - rad, x + rad, y + rad);
                 Text(mem, x, y - rad - Gui.S(18), vals[i].ToString("0"), true);
             }
@@ -293,9 +296,9 @@ namespace AblOverlay
         {
             int rw = GR.R - GR.L, rh = GR.B - GR.T; Plot p = PlotArea(rw, rh, YMax());
             int best = -1; double bd = Gui.S(16) * Gui.S(16);
-            for (int i = 0; i < 5; i++)
+            for (int i = 0; i < N; i++)
             {
-                double dx = mx - GR.L - PX(p, Calib.Windows5[i]), dy = my - GR.T - PY(p, vals[i]);
+                double dx = mx - GR.L - PX(p, Calib.Windows[i]), dy = my - GR.T - PY(p, vals[i]);
                 if (dx * dx + dy * dy < bd) { bd = dx * dx + dy * dy; best = i; }
             }
             return best;
@@ -305,7 +308,7 @@ namespace AblOverlay
         {
             int rw = GR.R - GR.L, rh = GR.B - GR.T; Plot p = PlotArea(rw, rh, ymaxFix);
             double v = ymaxFix * (p.Y1 - (my - GR.T)) / (double)(p.Y1 - p.Y0);
-            double hi = drag > 0 ? vals[drag - 1] : 10000, lo = drag < 4 ? vals[drag + 1] : 20;     // keep it non-increasing
+            double hi = drag > 0 ? vals[drag - 1] : 10000, lo = drag < N - 1 ? vals[drag + 1] : 20;     // keep it non-increasing
             v = Math.Round(Math.Max(lo, Math.Min(hi, Math.Max(20, Math.Min(ymaxFix * 1.05, v)))));
             vals[drag] = v; ShowVals(); Redraw();
         }
@@ -342,7 +345,7 @@ namespace AblOverlay
                             else if (id == ID_REFRESH && code == 0) FillFolders();
                             else if (id == ID_APPLY && code == 0) Apply();
                             else if (id == ID_CLOSE && code == 0) Win.DestroyWindow(h);
-                            else if (id >= ID_VAL && id < ID_VAL + 5 && code == 0x300 && !updating)
+                            else if (id >= ID_VAL && id < ID_VAL + N && code == 0x300 && !updating)
                             {
                                 if (double.TryParse(Txt(edVal[id - ID_VAL]).Trim().Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out double v) && v >= 20 && v <= 10000)
                                 { vals[id - ID_VAL] = v; Redraw(); }

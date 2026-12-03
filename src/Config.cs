@@ -30,7 +30,7 @@ namespace AblOverlay
         public bool GpuPriority { get; set; } = true;
 
         // --- measurement test patterns (Patterns... button) ---
-        public string PatternWindows { get; set; } = "1,2,5,10,25,50,75,100";   // window sizes, % of the screen area
+        public string PatternWindows { get; set; } = "1,2,5,10,15,25,35,50,75,100";   // window sizes, % of the screen area
         public double PatternLevelNits { get; set; } = 1000;                     // signal level of the white windows
         public double PatternHoldSec { get; set; } = 8;                          // auto mode: time each window stays on
         public double PatternBlackSec { get; set; } = 5;                         // auto mode: black between windows

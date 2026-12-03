@@ -112,7 +112,8 @@ namespace AblOverlay
 
     public static class Calib
     {
-        public static readonly double[] Windows5 = { 2, 10, 25, 50, 100 };
+        public static readonly double[] Windows = { 1, 2, 5, 10, 15, 25, 35, 50, 75, 100 };
+        static readonly double[] Required = { 2, 10, 25, 50, 100 };      // the others are optional (older captures, or skipped)
 
         class Meta { public string File; public double Pct = -1, ExposureNs, Iso = 1; public bool Black, Clipped; }
 
@@ -156,11 +157,16 @@ namespace AblOverlay
                 RawImage darkImg = dark != null ? DngReader.Read(dark.File) : null;
                 var sig = new Dictionary<double, double>(); var pts = new List<CalibPoint>();
 
-                foreach (double target in Windows5)
+                var missing = new List<double>();
+                foreach (double target in Windows)
                 {
                     Meta m = null;
-                    foreach (var c in metas) if (!c.Black && Math.Abs(c.Pct - target) < 0.6) m = c;
-                    if (m == null) { res.Error = "Missing the " + target + " % window photo."; return res; }
+                    foreach (var c in metas) if (!c.Black && Math.Abs(c.Pct - target) < (target < 3 ? 0.4 : 0.6)) m = c;
+                    if (m == null)
+                    {
+                        if (Array.IndexOf(Required, target) >= 0) { res.Error = "Missing the " + target + " % window photo."; return res; }
+                        missing.Add(target); continue;
+                    }
                     var img = DngReader.Read(m.File);
                     int black = img.Black >= 0 ? img.Black : 0, white = img.White > 0 ? img.White : 65535;
                     Region reg = FindWindow(img, black);
@@ -179,6 +185,18 @@ namespace AblOverlay
                 CalibPoint anchor = pts[0]; double bd = 1e9;
                 foreach (var p in pts) if (Math.Abs(p.Pct - anchorPct) < bd) { bd = Math.Abs(p.Pct - anchorPct); anchor = p; }
                 foreach (var p in pts) { p.Nits = p.Rel / anchor.Rel * anchorNits; p.Measured = p.Nits; }
+                if (missing.Count > 0)
+                {   // optional windows without a photo: on the curve through the measured ones
+                    var wx = new double[pts.Count]; var vy = new double[pts.Count];
+                    for (int i = 0; i < pts.Count; i++) { wx[i] = pts[i].Pct; vy[i] = pts[i].Nits; }
+                    foreach (double mw in missing)
+                    {
+                        double v = Curve.At(wx, vy, mw);
+                        pts.Add(new CalibPoint { Pct = mw, Rel = 0, Nits = v, Measured = v, File = "", Warn = "not photographed: taken from the curve" });
+                        res.Notes.Add(string.Format(CultureInfo.InvariantCulture, "{0,5:0.#} %: no photo, taken from the curve (~{1:0} nits)", mw, v));
+                    }
+                    pts.Sort((a, b) => a.Pct.CompareTo(b.Pct));
+                }
                 res.Points = pts;
                 res.Notes.Add(string.Format(CultureInfo.InvariantCulture, "Scaled so the {0:0.#} % window = {1:0.#} nits.", anchor.Pct, anchorNits));
             }
@@ -285,14 +303,14 @@ namespace AblOverlay
             return values[n - 1];
         }
 
-        // the 8 standard windows (1/2/5/10/25/50/75/100 %) from the 5 profile points; 1 % is capped so it never exceeds the 2 % value by more than 8 %
-        public static double[] Eight(double[] windows5, double[] values5)
+        // the 8 standard windows (1/2/5/10/25/50/75/100 %) from the profile points (exact where a point exists)
+        public static double[] Eight(double[] windows, double[] values)
         {
             int[] w8 = { 1, 2, 5, 10, 25, 50, 75, 100 }; var o = new double[8];
             for (int i = 0; i < 8; i++)
             {
-                double v = At(windows5, values5, w8[i]);
-                if (w8[i] == 1) v = Math.Min(Math.Max(v, values5[0]), values5[0] * 1.08);
+                double v = At(windows, values, w8[i]);
+                if (w8[i] == 1 && windows[0] > 1.5) v = Math.Min(Math.Max(v, values[0]), values[0] * 1.08);   // no 1 % photo: do not extrapolate far
                 o[i] = v;
             }
             return o;
