@@ -46,7 +46,7 @@ namespace AblOverlay
         static bool registered;
         static Config cfg;
 
-        const int ID_FOLDER = 9101, ID_REFRESH = 9102, ID_ANCHOR = 9103, ID_ANCHORNITS = 9104, ID_ANALYZE = 9105, ID_VAL = 9200, ID_NOTES = 9120, ID_APPLY = 9130, ID_CLOSE = 9131, ID_PATS = 9140, ID_PATSTATUS = 9141, ID_VERIFY = 9142, ID_VLEVELS = 9143, ID_VWINS = 9144, ID_PCOLOR = 9145, ID_FITCH = 9146, ID_USECH = 9147;
+        const int ID_FOLDER = 9101, ID_REFRESH = 9102, ID_ANCHOR = 9103, ID_ANCHORNITS = 9104, ID_ANALYZE = 9105, ID_VAL = 9200, ID_NOTES = 9120, ID_APPLY = 9130, ID_CLOSE = 9131, ID_PATS = 9140, ID_PATSTATUS = 9141, ID_VERIFY = 9142, ID_VLEVELS = 9143, ID_VWINS = 9144, ID_PCOLOR = 9145, ID_FITCH = 9146, ID_USECH = 9147, ID_ADAPT = 9148;
         const uint WM_DONE = 0x8001, WM_FITDONE = 0x8002;
         static ChannelFit pendingFit; static IntPtr btnFit, chkUse, lblWeights;
         static IntPtr cbColor, btnPats, btnVerify, edVLevels, edVWins, lblPats, cbFolder, cbAnchor, edAnchor, lblNotes, btnAnalyze, btnApply;
@@ -56,7 +56,7 @@ namespace AblOverlay
         static int N = 10;
         static double[] vals = new double[10], measured;
         static double ymaxFix; static int drag = -1; static bool updating;
-        static CalibResult pending; static bool lastVerify;
+        static CalibResult pending; static bool lastVerify, lastWinList; static IntPtr chkAdapt;
         static RECT GR;     // graph rectangle in client coordinates
 
         public static string CapturesRoot { get { return Path.Combine(Path.GetDirectoryName(Paths.ConfigPath) ?? Paths.Base, "captures"); } }
@@ -85,7 +85,7 @@ namespace AblOverlay
                 Native.RegisterClassW(ref wc); registered = true;
             }
             const uint style = 0x00CA0000 | 0x02000000;   // caption, system menu, minimize box, clip children
-            RECT r = new RECT { L = 0, T = 0, R = Gui.S(Profile.WinWidth(N)), B = Gui.S(764 + 30 * Profile.Rows(N)) };
+            RECT r = new RECT { L = 0, T = 0, R = Gui.S(Profile.WinWidth(N)), B = Gui.S(796 + 30 * Profile.Rows(N)) };
             Win.AdjustWindowRectEx(ref r, style, false, 0);
             Handle = Native.CreateWindowExW(0, "AblOverlayCalib", "abl-not - calibrate the ABL profile", style, unchecked((int)0x80000000), unchecked((int)0x80000000), r.R - r.L, r.B - r.T, owner, IntPtr.Zero, inst, IntPtr.Zero);
             Win.SendMessageW(Handle, 0x80, (IntPtr)1, Gui.IconBig); Win.SendMessageW(Handle, 0x80, IntPtr.Zero, Gui.IconSmall);
@@ -117,7 +117,10 @@ namespace AblOverlay
             cbColor = Gui.Make(hw, "COMBOBOX", "", 0x3 | 0x200000 | 0x10000, 0, WW - 142, y, 130, 140, ID_PCOLOR);
             foreach (var cn in new[] { "White", "Red", "Green", "Blue" }) Win.SendMessageW(cbColor, 0x143, IntPtr.Zero, cn);
             Win.SendMessageW(cbColor, 0x14E, (IntPtr)Math.Max(0, Math.Min(3, cfg.PatternColor)), IntPtr.Zero);
-            y += 40;
+            y += 34;
+            chkAdapt = Gui.Make(hw, "BUTTON", "Adaptive: the PC picks the window sizes (about half the time)", 0x10000 | 0x3, 0, 130, y, WW - 144, 22, ID_ADAPT);
+            Win.SendMessageW(chkAdapt, 0xF1, (IntPtr)(cfg.PatternAdaptive ? 1 : 0), IntPtr.Zero);
+            y += 32;
             btnVerify = Gui.Make(hw, "BUTTON", Engine.PatRunning && Engine.PatVerify ? "Stop verify patterns" : "Start verify patterns", 0x10000, 0, 130, y - 1, 170, 28, ID_VERIFY);
             Gui.Make(hw, "STATIC", "Verify with the compensation ON (start the overlay / LUT first)", 0, 0, 14, y + 1, 112, 34, 0);
             Gui.Make(hw, "STATIC", "levels (nits)", 0, 0, 310, y + 4, 76, 20, 0);
@@ -199,7 +202,7 @@ namespace AblOverlay
             int ai = (int)Win.SendMessageW(cbAnchor, 0x147, IntPtr.Zero, IntPtr.Zero); if (ai < 0) ai = 0;
             string dir = folders[fi]; double apct = Calib.Windows[ai];
             Win.EnableWindow(btnAnalyze, false); SetNotes("Analyzing the photos...");
-            new Thread(() => { var r = Calib.Analyze(dir, apct, an); pending = r; Win.PostMessageW(Handle, WM_DONE, IntPtr.Zero, IntPtr.Zero); }) { IsBackground = true }.Start();
+            new Thread(() => { var r = Calib.IsAdaptiveFolder(dir) ? Calib.AnalyzeAdaptive(dir, apct, an) : Calib.Analyze(dir, apct, an); pending = r; Win.PostMessageW(Handle, WM_DONE, IntPtr.Zero, IntPtr.Zero); }) { IsBackground = true }.Start();
         }
 
         static string WeightsText(Config c)
@@ -242,8 +245,8 @@ namespace AblOverlay
             Win.EnableWindow(btnAnalyze, true);
             var r = pending; if (r == null) return;
             if (r.Error.Length > 0) { SetNotes("Could not analyze: " + r.Error); return; }
-            lastVerify = r.Verify;
-            if (r.Verify && r.Windows != null && !Profile.Same(r.Windows, Calib.Windows))
+            lastVerify = r.Verify; lastWinList = r.Windows != null;
+            if (r.Windows != null && !Profile.Same(r.Windows, Calib.Windows))
             {   // the refined profile has more points: rebuild the window with the new list
                 var nv = new double[r.Points.Count]; var nm = new double[r.Points.Count];
                 for (int i = 0; i < nv.Length; i++) { nv[i] = r.Points[i].Nits; nm[i] = r.Points[i].Measured; }
@@ -298,7 +301,7 @@ namespace AblOverlay
             }
             catch (Exception ex) { Log.Write("Could not save the preset file: " + ex.Message); path = null; }
             // a refined profile may use another list of window sizes than the one active now: switch to it first
-            if (lastVerify && !Profile.Same(Profile.Active(cfg), Calib.Windows) && !(Profile.Active(cfg) == null && Profile.Same(Calib.Windows, Profile.Std8)))
+            if ((lastVerify || lastWinList) && !Profile.Same(Profile.Active(cfg), Calib.Windows) && !(Profile.Active(cfg) == null && Profile.Same(Calib.Windows, Profile.Std8)))
             { cfg.ProfileWindows = Profile.Format(Calib.Windows); Gui.ProfileChanged(); }
             Gui.ApplyCalibrated(path != null ? name : null, peaks);
             Win.MessageBoxW(Handle, path != null
@@ -441,6 +444,7 @@ namespace AblOverlay
                             if (id == ID_PATS && code == 0) { Gui.StartPatterns(); lastBtn = ""; UpdatePats(); }
                             else if (id == ID_PCOLOR && code == 1) { int ci = (int)Win.SendMessageW(cbColor, 0x147, IntPtr.Zero, IntPtr.Zero); cfg.PatternColor = Math.Max(0, ci); Gui.MarkDirty(); }
                             else if (id == ID_FITCH && code == 0) FitChannels();
+                            else if (id == ID_ADAPT && code == 0) { cfg.PatternAdaptive = (int)Win.SendMessageW(chkAdapt, 0xF0, IntPtr.Zero, IntPtr.Zero) == 1; Gui.MarkDirty(); }
                             else if (id == ID_USECH && code == 0) { cfg.UseChannelWeights = (int)Win.SendMessageW(chkUse, 0xF0, IntPtr.Zero, IntPtr.Zero) == 1; Gui.MarkDirty(); Gui.ChannelWeightsChanged(); }
                             else if (id == ID_VERIFY && code == 0) { Gui.StartVerify(); lastVb = ""; UpdatePats(); }
                             else if (id == ID_VLEVELS && code == 0x300) { cfg.VerifyLevels = Txt(edVLevels); Gui.MarkDirty(); }

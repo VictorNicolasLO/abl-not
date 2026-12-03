@@ -3,6 +3,7 @@ package io.github.ablnot.camera
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.Locale
 
 /** Talks to the abl-not PC app (pattern window must be open: Calibrate... > Start test patterns). */
 class PcClient(private val base: String, private val code: String = "") {
@@ -31,7 +32,13 @@ class PcClient(private val base: String, private val code: String = "") {
 
     fun gotoWindow(i: Int): JSONObject = cmd("goto", "&i=$i")
 
-    fun upload(name: String, data: ByteArray, meta: Map<String, String>) {
+    /** Adaptive runs: the PC says what to photograph next (done = id of the job just captured, if any). */
+    fun next(done: Int = -1): JSONObject = read(open("/next" + (if (done >= 0) "?done=$done" else ""), "GET"))
+
+    /** Shows any window size (0.1 .. 100 %); the answer has "seq", and the state's "shown" reaches it once the window is on screen. */
+    fun show(pct: Double): JSONObject = cmd("show", "&pct=" + String.format(Locale.US, "%.2f", pct))
+
+    fun upload(name: String, data: ByteArray, meta: Map<String, String>, onProgress: ((Long) -> Unit)? = null) {
         val c = open("/photo", "POST")
         c.doOutput = true
         c.readTimeout = 120000
@@ -39,7 +46,10 @@ class PcClient(private val base: String, private val code: String = "") {
         c.setRequestProperty("Content-Type", "application/octet-stream")
         c.setRequestProperty("X-Name", name)
         for ((k, v) in meta) c.setRequestProperty("X-$k", v)
-        c.outputStream.use { it.write(data) }
+        c.outputStream.use { o ->
+            var off = 0
+            while (off < data.size) { val n = minOf(262144, data.size - off); o.write(data, off, n); off += n; onProgress?.invoke(off.toLong()) }
+        }
         read(c)
     }
 }

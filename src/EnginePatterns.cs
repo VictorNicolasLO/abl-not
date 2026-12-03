@@ -22,6 +22,7 @@ namespace AblOverlay
         public static double PatWindowPct, PatLevelNits;
         public static volatile int PatColor;               // 0 white, 1 red, 2 green, 3 blue: channel the test windows drive (same drive value as a white window of that level)
         public static readonly string[] PatColorNames = { "white", "red", "green", "blue" };
+        public static double PatShowPct; static int patReqSeq; static volatile int patShownSeq;   // ad-hoc window size asked by the phone (adaptive calibration)
         static volatile bool patQuit; static volatile int patCmd; // 1 next, 2 prev, 3 auto toggle, 4 black toggle, 5 restart
         static Thread patThread;
 
@@ -189,9 +190,9 @@ float4 main(float4 pos : SV_Position) : SV_Target
 
                 var sw = Stopwatch.StartNew();
                 float* cb = stackalloc float[12];   // once, not per frame (stackalloc in a loop is never freed -> stack overflow after minutes)
-                int idx = 0; bool black = false, auto = false; double phaseStart = 0; bool capBeeped = false;
+                int idx = 0; bool black = false, auto = false; double phaseStart = 0; bool capBeeped = false; double adhoc = 0;
                 PatAuto = false; PatIndex = 0;
-                Action<int> setIdx = i => { idx = Math.Max(0, Math.Min(wins.Count - 1, i)); black = false; capBeeped = false; phaseStart = sw.Elapsed.TotalSeconds; };
+                Action<int> setIdx = i => { adhoc = 0; idx = Math.Max(0, Math.Min(wins.Count - 1, i)); black = false; capBeeped = false; phaseStart = sw.Elapsed.TotalSeconds; };
                 setIdx(0);
                 while (!patQuit && !Quit)
                 {
@@ -204,6 +205,7 @@ float4 main(float4 pos : SV_Position) : SV_Target
                     else if (cmd == 4) { black = !black; auto = false; }
                     else if (cmd == 5) { setIdx(0); auto = false; }
                     else if (cmd == 6) { black = true; auto = false; }
+                    else if (cmd == 7) { adhoc = Math.Max(0.1, Math.Min(100, PatShowPct)); black = false; auto = false; capBeeped = false; phaseStart = now; patShownSeq = patReqSeq; }
                     else if (cmd >= 100) { setIdx(cmd - 100); auto = false; }
                     else if (cmd == 3)
                     {
@@ -224,13 +226,14 @@ float4 main(float4 pos : SV_Position) : SV_Target
                             }
                         }
                     }
-                    PatAuto = auto; PatIndex = black ? -1 : idx; PatWindowPct = wins[idx];
+                    double curPct = adhoc > 0 ? adhoc : wins[idx];
+                    PatAuto = auto; PatIndex = black ? -1 : (adhoc > 0 ? 1000 : idx); PatWindowPct = curPct;
 
-                    double f = wins[idx] / 100.0, s = Math.Sqrt(f);
+                    double f = curPct / 100.0, s = Math.Sqrt(f);
                     float rw = (float)Math.Round(W * s), rh = (float)Math.Round(H * s);
                     float x0 = (float)Math.Floor((W - rw) / 2), y0 = (float)Math.Floor((H - rh) / 2);
                     cb[0] = black ? 0 : x0; cb[1] = black ? 0 : y0; cb[2] = black ? 0 : x0 + rw; cb[3] = black ? 0 : y0 + rh;
-                    PatLevelNits = lvls[idx]; cb[4] = (float)(lvls[idx] / 80.0); cb[5] = mk; cb[6] = black ? 15 : (idx & 15); cb[7] = PatColor;
+                    PatLevelNits = lvls[idx]; cb[4] = (float)(lvls[idx] / 80.0); cb[5] = mk; cb[6] = black ? 15 : ((adhoc > 0 ? patShownSeq : idx) & 15); cb[7] = PatColor;
                     cb[8] = H; cb[9] = msz; cb[10] = mgap; cb[11] = mx0;
                     ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, uint, void*, void*, uint, uint, void>)Com.S(ctx, 48))(ctx, cbuf, 0, null, cb, 0, 0);
                     IntPtr r = rtv;
@@ -239,7 +242,7 @@ float4 main(float4 pos : SV_Position) : SV_Target
                     int ph = ((delegate* unmanaged[Stdcall]<IntPtr, uint, uint, int>)Com.S(sc1, 8))(sc1, 1, 0);
                     if (ph < 0 && ph != 0x087A0001) { Log.Write("Present 0x" + ph.ToString("X8")); Thread.Sleep(50); }
 
-                    PatStatus = (black ? "Black" : "Window " + wins[idx].ToString("0.##") + "% (" + (idx + 1) + "/" + wins.Count + ")" + (PatVerify ? " at " + lvls[idx].ToString("0") + " nits (verify)" : "")) + (auto ? " - auto" : " - manual") + " | " + lvls[idx].ToString("0") + " nits" + (PhoneUrl.Length > 0 ? " | phone: " + PhoneUrl.Replace("http://", "") + " code " + PhoneCode : "");
+                    PatStatus = (black ? "Black" : adhoc > 0 ? "Window " + adhoc.ToString("0.##") + "% (adaptive)" : "Window " + wins[idx].ToString("0.##") + "% (" + (idx + 1) + "/" + wins.Count + ")" + (PatVerify ? " at " + lvls[idx].ToString("0") + " nits (verify)" : "")) + (auto ? " - auto" : " - manual") + " | " + lvls[idx].ToString("0") + " nits" + (PhoneUrl.Length > 0 ? " | phone: " + PhoneUrl.Replace("http://", "") + " code " + PhoneCode : "");
                     if (!PatVerify) Status = "Patterns: " + PatStatus + "  (Right/Space next, Left back, A auto, B black, Esc quit)";
                     Thread.Sleep(2);
                 }

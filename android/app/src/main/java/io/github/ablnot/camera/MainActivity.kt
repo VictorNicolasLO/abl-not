@@ -38,6 +38,14 @@ class MainActivity : Activity() {
     private lateinit var settleEdit: EditText
     private lateinit var lockBtn: Button
     private lateinit var startBtn: Button
+    private lateinit var ring: ProgressRing
+    private lateinit var card: LinearLayout
+    private lateinit var cardTitle: TextView
+    private lateinit var cardSub: TextView
+    private lateinit var barFill: View
+    private lateinit var barRest: View
+    private lateinit var cardUp: TextView
+    private var setupViews: List<View> = emptyList()
 
     private var rig: CameraRig? = null
     private var worker: Thread? = null
@@ -127,7 +135,8 @@ class MainActivity : Activity() {
         findBtn.setOnClickListener { findPc() }
         row.addView(findBtn, lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f, 0, 8))
         side.addView(row, lp(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0f, 10))
-        side.addView(label("Wait after a window appears (s)"), lp(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0f, 8))
+        val settleLbl = label("Wait after a window appears (s)")
+        side.addView(settleLbl, lp(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0f, 8))
         settleEdit = EditText(this); settleEdit.setSingleLine(); settleEdit.inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL; styleEdit(settleEdit)
         settleEdit.setText(prefs.getString("settle", "4"))
         side.addView(settleEdit, lp(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0f, 4))
@@ -135,6 +144,23 @@ class MainActivity : Activity() {
         lockBtn = Button(this); lockBtn.text = "1. Lock focus + manual"; styleButton(lockBtn, false)
         lockBtn.setOnClickListener { toggleLock() }
         side.addView(lockBtn, lp(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0f, 12))
+        setupViews = listOf(pcRow, row, settleLbl, settleEdit, lockBtn)
+
+        // progress card (shown while measuring): ring = windows done, what is being measured, upload bar
+        card = LinearLayout(this); card.orientation = LinearLayout.VERTICAL; card.gravity = Gravity.CENTER_HORIZONTAL; card.visibility = View.GONE
+        ring = ProgressRing(this); card.addView(ring, lp(dp(112), dp(112)))
+        cardTitle = TextView(this); cardTitle.textSize = 15f; cardTitle.setTextColor(cText); cardTitle.gravity = Gravity.CENTER; cardTitle.setTypeface(cardTitle.typeface, android.graphics.Typeface.BOLD)
+        card.addView(cardTitle, lp(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0f, 4))
+        cardSub = TextView(this); cardSub.textSize = 12f; cardSub.setTextColor(cMuted); cardSub.gravity = Gravity.CENTER
+        card.addView(cardSub, lp(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        val bar = LinearLayout(this); bar.orientation = LinearLayout.HORIZONTAL; bar.background = shape(cEdge, 0, 3)
+        barFill = View(this); barFill.background = shape(cAccent, 0, 3); barRest = View(this)
+        bar.addView(barFill, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0f)); bar.addView(barRest, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
+        card.addView(bar, lp(ViewGroup.LayoutParams.MATCH_PARENT, dp(6), 0f, 8))
+        cardUp = TextView(this); cardUp.textSize = 12f; cardUp.setTextColor(cMuted); cardUp.gravity = Gravity.CENTER
+        card.addView(cardUp, lp(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0f, 4))
+        side.addView(card, lp(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0f, 8))
+
         startBtn = Button(this); startBtn.text = "2. Start measurement"; styleButton(startBtn, true)
         startBtn.setOnClickListener { if (worker?.isAlive == true) stopReq = true else startMeasurement() }
         side.addView(startBtn, lp(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0f, 8))
@@ -269,10 +295,11 @@ class MainActivity : Activity() {
         prefs.edit().putString("ip", addr).putString("code", codeEdit.text.toString().trim()).putString("settle", settle.toString()).apply()
         stopReq = false
         startBtn.text = "Stop"
+        runOnUiThread { for (v in setupViews) v.visibility = View.GONE; card.visibility = View.VISIBLE; ring.set(0, 1); cardTitle.text = "Starting..."; cardSub.text = ""; cardUp.text = ""; barProgress(0.0) }
         worker = Thread {
             try { measure(r, client, settle) }
             catch (e: Exception) { say("Error: ${e.message}") }
-            finally { try { client.cmd("black") } catch (_: Exception) {}; runOnUiThread { startBtn.text = "2. Start measurement" } }
+            finally { try { client.cmd("black") } catch (_: Exception) {}; runOnUiThread { startBtn.text = "2. Start measurement"; for (v in setupViews) v.visibility = View.VISIBLE; card.visibility = View.GONE } }
         }.also { it.start() }
     }
 
@@ -283,6 +310,7 @@ class MainActivity : Activity() {
         val lvls = st.optJSONArray("levels")            // verify runs: brightness (nits) of each scene
         val verify = st.optBoolean("verify", false)
         val color = st.optString("color", "white")      // white / red / green / blue: channel the test windows drive
+        if (st.optString("mode", "list") == "adaptive" && !verify && color == "white") { measureAdaptive(r, pc, settleSec); return }
         val iso = r.minIso
         var exp = snap(1_000_000L, r)          // 1/1000 s first guess, refined per window
         var longest = exp
@@ -293,6 +321,7 @@ class MainActivity : Activity() {
             val level = lvls?.optDouble(i, 0.0) ?: 0.0
             val lvTxt = if (verify && level > 0) " at ${level.roundToLong()} nits" else ""
             say("Window $pctS %$lvTxt (${i + 1}/$n): black, then pattern...")
+            progress(i, n + 1, "Measuring $pctS % window", "", false)
             pc.cmd("black"); Thread.sleep(3000)
             pc.gotoWindow(i)
             var tries = 0
@@ -330,6 +359,163 @@ class MainActivity : Activity() {
         pc.upload("black.dng", d.dng!!, meta("black", -1, 0.0, d, false, 0, 0.0, verify, color))
         pc.cmd("restart")
         say("Done: ${n + 1} photos sent to the PC (captures folder next to abl-not.json). Close the Patterns window on the PC.")
+    }
+
+
+    // ---------------- progress card ----------------
+    private fun barProgress(f: Double) {
+        val fr = f.coerceIn(0.0, 1.0).toFloat()
+        (barFill.layoutParams as LinearLayout.LayoutParams).weight = fr; (barRest.layoutParams as LinearLayout.LayoutParams).weight = 1f - fr
+        barFill.requestLayout()
+    }
+
+    private fun progress(done: Int, planned: Int, title: String, sub: String, approx: Boolean) {
+        runOnUiThread { ring.set(done, planned, approx); cardTitle.text = title; cardSub.text = sub }
+    }
+
+    private fun uploadLine(text: String, frac: Double) { runOnUiThread { cardUp.text = text; barProgress(frac) } }
+
+    private fun <T> withRetry(what: String, block: () -> T): T {
+        var last: Exception? = null
+        for (i in 0 until 4) {
+            try { return block() } catch (e: Exception) {
+                last = e
+                if (stopReq || (e.message ?: "").contains("pairing code")) throw e
+                say("$what failed (${e.message}); trying again...")
+                Thread.sleep(2000L shl i)
+            }
+        }
+        throw last!!
+    }
+
+    /** Brightness (counts per ns at fixed ISO) expected for a window of pct %, from the windows measured so far on this phone: log-log between the neighbours. */
+    private fun expectedBrightness(known: java.util.TreeMap<Double, Double>, pct: Double): Double? {
+        if (known.isEmpty()) return null
+        val lo = known.floorEntry(pct); val hi = known.ceilingEntry(pct)
+        if (lo == null) return hi!!.value
+        if (hi == null || hi.key == lo.key) return lo.value
+        val t = Math.log(pct / lo.key) / Math.log(hi.key / lo.key)
+        return Math.exp(Math.log(lo.value) + t * (Math.log(hi.value) - Math.log(lo.value)))
+    }
+
+    private fun fmtTime(sec: Double): String { val m = Math.ceil(sec / 60.0).toInt(); return if (m <= 1) "about 1 min" else "about $m min" }
+
+    /**
+     * Adaptive run: the PC decides which window to photograph next (a dark frame first, a few seed windows, then only where the curve bends).
+     * Each photo is uploaded in the background while the next window is shown; the PC analyses it as it arrives.
+     */
+    private fun measureAdaptive(r: CameraRig, pc: PcClient, settleSec: Double) {
+        val iso = r.minIso
+        var exp = snap(1_000_000L, r)
+        val known = java.util.TreeMap<Double, Double>()
+        val uploader = java.util.concurrent.Executors.newSingleThreadExecutor()
+        var pending: java.util.concurrent.Future<*>? = null
+        val sent = java.util.concurrent.atomic.AtomicLong(0); val total = java.util.concurrent.atomic.AtomicLong(0)
+        var rateBps = 0.0                                  // measured upload speed (bytes/s), smoothed
+        var perWindow = 0.0                                // measured seconds per window, smoothed
+        var doneJob = -1; var failures = 0; var windowsDone = 0; var planned = 8
+        var ticker = true
+        val ui = Thread {
+            while (ticker) {
+                val t = total.get()
+                if (t > 0 && sent.get() < t) uploadLine("Sending ${(t / 1_000_000)} MB" + (if (rateBps > 0) " \u00b7 ${fmtTime((t - sent.get()) / rateBps)} left" else ""), sent.get().toDouble() / t)
+                try { Thread.sleep(500) } catch (_: Exception) { break }
+            }
+        }.also { it.isDaemon = true; it.start() }
+
+        fun flush() {   // wait for the last upload (one may still be running)
+            val f = pending; pending = null
+            if (f != null) try { f.get() } catch (e: Exception) { say("An upload failed (${e.cause?.message ?: e.message}); the PC will ask for that photo again.") }
+        }
+        fun handOff(name: String, data: ByteArray, meta: Map<String, String>) {
+            flush()   // never more than one upload at a time
+            sent.set(0); total.set(data.size.toLong())
+            val t0 = System.currentTimeMillis()
+            pending = uploader.submit(Runnable {
+                withRetry("Upload") { pc.upload(name, data, meta) { sent.set(it) } }
+                val secs = (System.currentTimeMillis() - t0) / 1000.0
+                if (secs > 0.2) { val b = data.size / secs; rateBps = if (rateBps == 0.0) b else 0.6 * rateBps + 0.4 * b }
+                sent.set(data.size.toLong()); total.set(0)
+            })
+        }
+
+        try {
+            while (true) {
+                if (stopReq) { try { pc.cmd("finish") } catch (_: Exception) {}; flush(); say("Stopped. $windowsDone windows are with the PC: press Analyze there."); return }
+                val rep = try { pc.next(doneJob) } catch (e: Exception) {
+                    if ((e.message ?: "").contains("pairing code")) throw e
+                    progress(windowsDone, planned, "Reconnecting...", "the PC does not answer", true); say("Reconnecting to the PC..."); Thread.sleep(5000); continue
+                }
+                doneJob = -1
+                planned = rep.optInt("planned", planned)
+                windowsDone = rep.optInt("done", windowsDone)
+                val action = rep.getString("action")
+                if (action == "done") break
+                if (action == "wait") {
+                    progress(windowsDone, planned, "Waiting for the PC", "analysing the last photo", true)
+                    Thread.sleep(rep.optLong("retryMs", 1500)); continue
+                }
+                val job = rep.getInt("job")
+                val t0 = System.currentTimeMillis()
+                try {
+                    if (action == "dark") {
+                        progress(windowsDone, planned, "Dark frame", "screen black", true)
+                        pc.cmd("black"); Thread.sleep(2000)
+                        val dexp = snap(100_000_000L, r)
+                        val d = r.capture(dexp, iso, true) ?: throw RuntimeException("Capture failed")
+                        handOff("black.dng", d.dng!!, meta("black", -1, 0.0, d, false, 0) + ("Job" to job.toString()))
+                        doneJob = job; failures = 0; continue
+                    }
+                    val pct = rep.getDouble("pct"); val pctS = String.format(Locale.US, "%.2f", pct)
+                    progress(windowsDone, planned, "Measuring $pctS % window", "black, then the pattern", true)
+                    pc.cmd("black"); Thread.sleep(3000)
+                    val sh = pc.show(pct); val want = sh.optInt("seq", 0)
+                    var tries = 0
+                    while (pc.state().optInt("shown", 0) < want && tries++ < 50) Thread.sleep(100)
+                    val shown = System.currentTimeMillis()
+                    // exposure: from what the windows measured so far predict (usually right the first time); a retry asks for shorter / longer
+                    val eb = expectedBrightness(known, pct)
+                    if (eb != null) exp = snap((0.6 / eb).toLong().coerceAtLeast(1), r)
+                    val sc = rep.optDouble("expScale", 1.0)
+                    if (sc != 1.0) exp = snap((exp * sc).toLong().coerceAtLeast(1), r)
+                    Thread.sleep((settleSec * 1000).toLong())
+                    progress(windowsDone, planned, "Measuring $pctS % window", "1/${(1e9 / exp).roundToLong()} s \u00b7 ISO $iso", true)
+                    var clipped = false
+                    var fin = r.capture(exp, iso, true) ?: throw RuntimeException("Capture failed")
+                    var k = 0
+                    while (fin.peakFrac !in 0.35..0.85 && k++ < 5) {   // the guess was off: fit the exposure, then take the RAW again
+                        if (stopReq) break
+                        val ne = snap((fin.exposureNs * 0.6 / fin.peakFrac.coerceAtLeast(0.004)).toLong().coerceAtLeast(1), r)
+                        if (ne == fin.exposureNs) { if (fin.peakFrac > 0.9) clipped = true; break }
+                        progress(windowsDone, planned, "Measuring $pctS % window", "fitting exposure 1/${(1e9 / ne).roundToLong()} s", true)
+                        fin = r.capture(ne, iso, true) ?: throw RuntimeException("Capture failed")
+                    }
+                    if (fin.peakFrac > 0.95) clipped = true
+                    exp = fin.exposureNs
+                    known[pct] = fin.peakFrac / fin.exposureNs.toDouble()
+                    val delay = System.currentTimeMillis() - shown
+                    pc.cmd("black")
+                    val name = String.format(Locale.US, "a%02d_%s.dng", job, pctS.replace('.', 'p'))
+                    handOff(name, fin.dng!!, meta("window", job, pct, fin, clipped, delay) + ("Job" to job.toString()))
+                    doneJob = job; failures = 0
+                    val secs = (System.currentTimeMillis() - t0) / 1000.0
+                    perWindow = if (perWindow == 0.0) secs else 0.6 * perWindow + 0.4 * secs
+                    if (windowsDone >= 1) {
+                        val left = (planned - windowsDone).coerceAtLeast(0) * perWindow
+                        progress(windowsDone + 1, planned, "Measured $pctS % window", "about ${fmtTime(left)} left", true)
+                    }
+                } catch (e: Exception) {
+                    if (stopReq || (e.message ?: "").contains("pairing code")) throw e
+                    if (++failures >= 4) throw e
+                    say("Photo failed (${e.message}); trying that window again.")   // doneJob stays -1: the PC gives the same job again
+                }
+            }
+            flush()
+            pc.cmd("black"); pc.cmd("restart")
+            progress(windowsDone, windowsDone.coerceAtLeast(1), "Done", "$windowsDone windows measured", false)
+            uploadLine("", 1.0)
+            say("Done: $windowsDone window sizes measured and sent to the PC. Press Analyze there (captures folder, newest run).")
+        } finally { ticker = false; ui.interrupt(); uploader.shutdown() }
     }
 
     private fun meta(kind: String, i: Int, pct: Double, s: Shot, clipped: Boolean, delayMs: Long, level: Double = 0.0, verify: Boolean = false, color: String = "white"): Map<String, String> = mapOf(

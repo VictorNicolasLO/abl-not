@@ -23,6 +23,8 @@ namespace AblOverlay
         public const int DiscoveryPort = 8766;                // UDP: the phone app broadcasts "ABLNOT?" and gets "ABLNOT1 <port> <pc name>"
         static UdpClient phoneUdp; static Thread udpThread; static int badCodes; static long lockUntil;
         static List<double> patWins = new List<double>(), patLvls = new List<double>();
+        static AdaptivePlanner planner; static RawImage adDark; static double adDarkExpNs; static readonly object adLock = new object(); static string adDir = "";
+        public static volatile int AdaptiveDone, AdaptivePlanned;   // for the status line on the PC
 
         public static List<string> LocalAddresses()
         {
@@ -48,7 +50,7 @@ namespace AblOverlay
         static void StartPhoneServer(Config cfg, List<double> wins, List<double> lvls)
         {
             StopPhoneServer();
-            patWins = wins; patLvls = lvls; PhoneFiles = 0; phoneStop = false; PhoneConnected = false; badCodes = 0; lockUntil = 0;
+            patWins = wins; patLvls = lvls; PhoneFiles = 0; adDark = null; planner = (cfg.PatternAdaptive && !PatVerify && PatColor == 0) ? new AdaptivePlanner() : null; AdaptiveDone = 0; AdaptivePlanned = 0; phoneStop = false; PhoneConnected = false; badCodes = 0; lockUntil = 0;
             PhoneCode = System.Security.Cryptography.RandomNumberGenerator.GetInt32(10000).ToString("0000");
             string root = Path.Combine(Path.GetDirectoryName(Paths.ConfigPath) ?? Paths.Base, "captures");
             CaptureDir = Path.Combine(root, DateTime.Now.ToString("yyyyMMdd-HHmmss"));
@@ -56,7 +58,8 @@ namespace AblOverlay
             try
             {
                 Directory.CreateDirectory(CaptureDir);
-                if (PatVerify || PatColor != 0) WriteSession(cfg, wins, lvls);
+                adDir = CaptureDir;
+                if (PatVerify || PatColor != 0 || planner != null) WriteSession(cfg, wins, lvls);
                 phoneSrv = new TcpListener(IPAddress.Any, port); phoneSrv.Start();
             }
             catch (Exception e) { Log.Write("Phone server could not start on port " + port + ": " + e.Message); PhoneUrl = ""; phoneSrv = null; return; }
@@ -106,7 +109,7 @@ namespace AblOverlay
             try { if (phoneUdp != null) phoneUdp.Close(); } catch { }
             phoneUdp = null;
             try { if (phoneSrv != null) phoneSrv.Stop(); } catch { }
-            phoneSrv = null; PhoneUrl = "";
+            phoneSrv = null; PhoneUrl = ""; lock (adLock) { adDark = null; }
         }
 
         // verify runs: what compensation was active (the analysis needs the profile that was in use)
@@ -124,12 +127,45 @@ namespace AblOverlay
                 for (int i = 0; i < wins.Count; i++) scenes.Add(new Dictionary<string, double> { ["pct"] = wins[i], ["level"] = lvls[i] });
                 var doc = new Dictionary<string, object>
                 {
-                    ["mode"] = PatVerify ? "verify" : "color", ["color"] = PatColorNames[PatColor], ["time"] = DateTime.Now.ToString("s"), ["lutMode"] = cfg.Mode == 1, ["shader"] = cfg.Shader,
+                    ["mode"] = PatVerify ? "verify" : planner != null ? "adaptive" : "color", ["color"] = PatColorNames[PatColor], ["time"] = DateTime.Now.ToString("s"), ["lutMode"] = cfg.Mode == 1, ["shader"] = cfg.Shader,
                     ["windows"] = prof, ["params"] = pars, ["scenes"] = scenes
                 };
                 File.WriteAllText(Path.Combine(CaptureDir, "session.json"), System.Text.Json.JsonSerializer.Serialize(doc, new System.Text.Json.JsonSerializerOptions { WriteIndented = true }));
             }
             catch (Exception e) { Log.Write("Could not write session.json: " + e.Message); }
+        }
+
+        static int patShownSeqWanted;
+
+        static void WriteAdaptive()
+        {
+            try { var pl = planner; if (pl != null && adDir.Length > 0) File.WriteAllText(Path.Combine(adDir, "adaptive.json"), pl.ToJson()); } catch (Exception e) { Log.Write("adaptive.json: " + e.Message); }
+        }
+
+        // An uploaded photo of an adaptive run: analyse it now and tell the planner (the PC decides the next window from the result).
+        static void AdaptivePhoto(int jobId, string fp, Dictionary<string, string> hdr)
+        {
+            var pl = planner; if (pl == null || pl.Seen(jobId)) return;
+            double D(string k, double d) { return hdr.TryGetValue(k, out string v) && double.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out double r) ? r : d; }
+            string kind = hdr.TryGetValue("X-Kind", out string kk) ? kk : "window";
+            double expNs = D("X-ExposureNs", 0), iso = D("X-Iso", 100); bool clipped = hdr.TryGetValue("X-Clipped", out string cc) && cc == "true";
+            lock (adLock)
+            {
+                try
+                {
+                    if (kind == "black") { adDark = DngReader.Read(fp); adDarkExpNs = expNs; pl.Report(jobId, 1, ""); }
+                    else
+                    {
+                        double rel = Calib.RelSignal(fp, expNs, iso, clipped, adDark, adDarkExpNs, out string problem, out double scale);
+                        pl.Report(jobId, rel, problem, scale);
+                        if (!double.IsNaN(rel)) Log.Write(string.Format(CultureInfo.InvariantCulture, "Adaptive: {0:0.##} % measured ({1} windows so far)", D("X-Pct", 0), pl.Done));
+                        else Log.Write("Adaptive: photo of job " + jobId + " not usable (" + problem + "), asking the phone again");
+                    }
+                }
+                catch (Exception e) { Log.Write("Adaptive analysis: " + e.Message); pl.Report(jobId, double.NaN, "unreadable photo"); }
+                AdaptiveDone = pl.Done; AdaptivePlanned = pl.Planned;
+                WriteAdaptive();
+            }
         }
 
         static string StateJson()
@@ -143,6 +179,7 @@ namespace AblOverlay
             sb.Append("],\"levels\":[");
             for (int i = 0; i < patLvls.Count; i++) { if (i > 0) sb.Append(','); sb.Append(patLvls[i].ToString(CultureInfo.InvariantCulture)); }
             sb.Append("],\"verify\":").Append(PatVerify ? "true" : "false");
+            sb.Append(",\"mode\":\"").Append(planner != null ? "adaptive" : "list").Append("\",\"shown\":").Append(patShownSeq);
             sb.Append(",\"color\":\"").Append(PatColorNames[Math.Max(0, Math.Min(3, PatColor))]).Append("\"");
             sb.Append(",\"files\":").Append(PhoneFiles).Append('}');
             return sb.ToString();
@@ -192,9 +229,26 @@ namespace AblOverlay
                 string cmd; q.TryGetValue("c", out cmd); cmd = cmd ?? "";
                 if (cmd == "next") PatNext(); else if (cmd == "prev") PatPrev(); else if (cmd == "restart") PatRestart();
                 else if (cmd == "black") patCmd = 6;
+                else if (cmd == "show" && q.TryGetValue("pct", out string sp) && double.TryParse(sp, NumberStyles.Float, CultureInfo.InvariantCulture, out double spv) && spv >= 0.1 && spv <= 100)
+                { PatShowPct = Math.Round(spv, 2); patShownSeqWanted = Interlocked.Increment(ref patReqSeq); patCmd = 7; }
+                else if (cmd == "finish" && planner != null) { planner.Finish(); WriteAdaptive(); }
                 else if (cmd == "goto" && q.TryGetValue("i", out string si) && int.TryParse(si, out int gi)) patCmd = 100 + Math.Max(0, Math.Min(patWins.Count - 1, gi));
                 else { body = "{\"ok\":false,\"error\":\"bad command\"}"; code = 400; }
-                if (code != 400) { Thread.Sleep(30); body = StateJson(); code = 200; }
+                if (code != 400) { Thread.Sleep(30); body = StateJson(); if (cmd == "show") body = body.TrimEnd('}') + ",\"seq\":" + patShownSeqWanted + "}"; code = 200; }
+            }
+            else if (path == "/next")
+            {
+                var pl = planner;
+                if (pl == null) { body = "{\"ok\":false,\"error\":\"not an adaptive run\"}"; code = 400; }
+                else
+                {
+                    if (q.TryGetValue("done", out string sd) && int.TryParse(sd, out int did)) pl.Captured(did);
+                    var rep = pl.Next(); AdaptiveDone = pl.Done; AdaptivePlanned = pl.Planned;
+                    var sb = new StringBuilder("{\"ok\":true,\"action\":\"" + rep.Action + "\"");
+                    if (rep.Job != null) sb.Append(",\"job\":").Append(rep.Job.Id).Append(",\"pct\":").Append(rep.Job.Pct.ToString(CultureInfo.InvariantCulture)).Append(",\"expScale\":").Append(rep.Job.ExpScale.ToString(CultureInfo.InvariantCulture)).Append(",\"note\":\"").Append((rep.Job.Note ?? "").Replace("\"", "")).Append("\"");
+                    sb.Append(",\"done\":").Append(AdaptiveDone).Append(",\"planned\":").Append(AdaptivePlanned).Append(",\"cap\":").Append(pl.Cap).Append(",\"retryMs\":1500}");
+                    body = sb.ToString(); code = 200;
+                }
             }
             else if (path == "/photo" && method == "POST")
             {
@@ -210,6 +264,7 @@ namespace AblOverlay
                 meta.Append('}');
                 File.WriteAllText(Path.ChangeExtension(fp, ".json"), meta.ToString());
                 PhoneFiles++; Log.Write("Phone photo saved: " + name + " (" + (len / 1024) + " KB)");
+                if (planner != null && hdr.TryGetValue("X-Job", out string xj) && int.TryParse(xj, out int jobId)) AdaptivePhoto(jobId, fp, hdr);
                 body = StateJson(); code = 200;
             }
             else if (path == "/") { body = "{\"ok\":true,\"app\":\"abl-not\"}"; code = 200; }

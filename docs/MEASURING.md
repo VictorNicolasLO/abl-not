@@ -58,6 +58,16 @@ The graph also works as a hand editor: without photos it starts from the current
 Limits: veiling glare in the lens is not subtracted (large windows can read a few percent too high, which flattens the curve a little), and the curve between measured points is interpolated (ten windows keep that error small; the 2/10/25/50/100 % photos are the minimum, skipped windows are taken from the curve). A full run is about 5 minutes. Photos taken with an ND filter or at a different ISO are fine as long as exposure and ISO are in the `.json` next to each photo.
 
 
+## Adaptive calibration (default for white runs)
+
+With "Adaptive" ticked in Calibrate..., the PC decides which window sizes the phone photographs instead of walking a fixed list:
+
+1. A dark frame, then the seed windows 1, 2, 5, 10, 25, 50, 100 % (10 % is photographed twice; the difference between the two shots is the photo noise).
+2. Every photo is analysed on the PC as it arrives. For each gap between two measured windows the PC predicts the middle with the same interpolation the profile uses, and the phone measures it. A gap wider than 1.8x is always split once (so a bend hidden between two seeds cannot be missed); beyond that a gap is split only if the measured middle is off the prediction by more than max(2 %, 3x the photo noise).
+3. It stops when no gap is left, at 40 windows, or when you press Stop (the windows measured so far are kept).
+
+Typically 14-20 windows instead of 10-50, and the result is a normal calibration: Analyze (pick the anchor window and its nits as usual) gives the points, and the window list of the profile becomes the list that was measured. The phone shows progress (windows done, the window being measured, upload progress, time left). Each photo is uploaded in the background while the next window is shown, and the exposure of the next window is predicted from the previous ones, so usually one shot is enough. Untick "Adaptive" to use the fixed list again. Verify and colour runs always use the fixed list.
+
 ## Profile points (experimental): more or fewer than 8 points
 
 By default every shader has its own built-in profile (8 points; the Classic shaders 5). **Profile points...** on the main window lets you choose the number of window sizes instead:
