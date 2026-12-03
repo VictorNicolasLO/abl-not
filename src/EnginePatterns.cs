@@ -40,6 +40,7 @@ namespace AblOverlay
         public static void StartPatterns(Config cfg, bool resumeOverlay)
         {
             if (PatRunning) return;
+            Quit = false;   // Engine.Stop() (called just before, to free the display) leaves Quit set, which would end the pattern loop at once
             patQuit = false; patCmd = 0; PatRunning = true; PatStatus = "Starting patterns...";
             var c = cfg;
             patThread = new Thread(() =>

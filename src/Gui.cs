@@ -117,7 +117,7 @@ namespace AblOverlay
 
         static void Shutdown()
         {
-            try { Engine.Stop(); } catch { }
+            try { if (Engine.PatRunning) Engine.StopPatterns(); Engine.Stop(); } catch { }
             TrayRemove();
             Cfg.Save();
         }
