@@ -46,7 +46,7 @@ namespace AblOverlay
         static bool registered;
         static Config cfg;
 
-        const int ID_FOLDER = 9101, ID_REFRESH = 9102, ID_ANCHOR = 9103, ID_ANCHORNITS = 9104, ID_ANALYZE = 9105, ID_VAL = 9200, ID_NOTES = 9120, ID_APPLY = 9130, ID_CLOSE = 9131, ID_PATS = 9140, ID_PATSTATUS = 9141, ID_VERIFY = 9142, ID_VLEVELS = 9143, ID_VWINS = 9144, ID_PCOLOR = 9145, ID_FITCH = 9146, ID_USECH = 9147, ID_ADAPT = 9148;
+        const int ID_FOLDER = 9101, ID_REFRESH = 9102, ID_ANCHOR = 9103, ID_ANCHORNITS = 9104, ID_ANALYZE = 9105, ID_VAL = 9200, ID_NOTES = 9120, ID_APPLY = 9130, ID_CLOSE = 9131, ID_PATS = 9140, ID_PATSTATUS = 9141, ID_VERIFY = 9142, ID_VLEVELS = 9143, ID_VWINS = 9144, ID_PCOLOR = 9145, ID_FITCH = 9146, ID_USECH = 9147, ID_ADAPT = 9148, ID_ADTOL = 9149, ID_ADMAX = 9150;
         const uint WM_DONE = 0x8001, WM_FITDONE = 0x8002;
         static ChannelFit pendingFit; static IntPtr btnFit, chkUse, lblWeights;
         static IntPtr cbColor, btnPats, btnVerify, edVLevels, edVWins, lblPats, cbFolder, cbAnchor, edAnchor, lblNotes, btnAnalyze, btnApply;
@@ -56,7 +56,7 @@ namespace AblOverlay
         static int N = 10;
         static double[] vals = new double[10], measured;
         static double ymaxFix; static int drag = -1; static bool updating;
-        static CalibResult pending; static bool lastVerify, lastWinList; static IntPtr chkAdapt;
+        static CalibResult pending; static bool lastVerify, lastWinList; static IntPtr chkAdapt, edAdTol, edAdMax;
         static RECT GR;     // graph rectangle in client coordinates
 
         public static string CapturesRoot { get { return Path.Combine(Path.GetDirectoryName(Paths.ConfigPath) ?? Paths.Base, "captures"); } }
@@ -118,7 +118,11 @@ namespace AblOverlay
             foreach (var cn in new[] { "White", "Red", "Green", "Blue" }) Win.SendMessageW(cbColor, 0x143, IntPtr.Zero, cn);
             Win.SendMessageW(cbColor, 0x14E, (IntPtr)Math.Max(0, Math.Min(3, cfg.PatternColor)), IntPtr.Zero);
             y += 34;
-            chkAdapt = Gui.Make(hw, "BUTTON", "Adaptive: the PC picks the window sizes (about half the time)", 0x10000 | 0x3, 0, 130, y, WW - 144, 22, ID_ADAPT);
+            chkAdapt = Gui.Make(hw, "BUTTON", "Adaptive: the PC picks the windows", 0x10000 | 0x3, 0, 130, y, 240, 22, ID_ADAPT);
+            Gui.Make(hw, "STATIC", "tolerance %", 0, 0, 380, y + 3, 76, 20, 0);
+            edAdTol = Gui.Make(hw, "EDIT", cfg.AdaptiveTolPct.ToString("0.##", CultureInfo.InvariantCulture), 0x10000 | 0x80, 0x200, 458, y - 1, 50, 24, ID_ADTOL);
+            Gui.Make(hw, "STATIC", "max points", 0, 0, 520, y + 3, 70, 20, 0);
+            edAdMax = Gui.Make(hw, "EDIT", cfg.AdaptiveMaxPoints.ToString(CultureInfo.InvariantCulture), 0x10000 | 0x80, 0x200, 592, y - 1, 50, 24, ID_ADMAX);
             Win.SendMessageW(chkAdapt, 0xF1, (IntPtr)(cfg.PatternAdaptive ? 1 : 0), IntPtr.Zero);
             y += 32;
             btnVerify = Gui.Make(hw, "BUTTON", Engine.PatRunning && Engine.PatVerify ? "Stop verify patterns" : "Start verify patterns", 0x10000, 0, 130, y - 1, 170, 28, ID_VERIFY);
@@ -445,6 +449,8 @@ namespace AblOverlay
                             else if (id == ID_PCOLOR && code == 1) { int ci = (int)Win.SendMessageW(cbColor, 0x147, IntPtr.Zero, IntPtr.Zero); cfg.PatternColor = Math.Max(0, ci); Gui.MarkDirty(); }
                             else if (id == ID_FITCH && code == 0) FitChannels();
                             else if (id == ID_ADAPT && code == 0) { cfg.PatternAdaptive = (int)Win.SendMessageW(chkAdapt, 0xF0, IntPtr.Zero, IntPtr.Zero) == 1; Gui.MarkDirty(); }
+                            else if (id == ID_ADTOL && code == 0x300) { if (double.TryParse(Txt(edAdTol).Trim().Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out double tv) && tv >= 0.3 && tv <= 10) { cfg.AdaptiveTolPct = tv; Gui.MarkDirty(); } }
+                            else if (id == ID_ADMAX && code == 0x300) { if (int.TryParse(Txt(edAdMax).Trim(), out int mv) && mv >= 10 && mv <= Profile.MaxPoints) { cfg.AdaptiveMaxPoints = mv; Gui.MarkDirty(); } }
                             else if (id == ID_USECH && code == 0) { cfg.UseChannelWeights = (int)Win.SendMessageW(chkUse, 0xF0, IntPtr.Zero, IntPtr.Zero) == 1; Gui.MarkDirty(); Gui.ChannelWeightsChanged(); }
                             else if (id == ID_VERIFY && code == 0) { Gui.StartVerify(); lastVb = ""; UpdatePats(); }
                             else if (id == ID_VLEVELS && code == 0x300) { cfg.VerifyLevels = Txt(edVLevels); Gui.MarkDirty(); }

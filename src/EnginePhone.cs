@@ -50,7 +50,7 @@ namespace AblOverlay
         static void StartPhoneServer(Config cfg, List<double> wins, List<double> lvls)
         {
             StopPhoneServer();
-            patWins = wins; patLvls = lvls; PhoneFiles = 0; adDark = null; planner = (cfg.PatternAdaptive && !PatVerify && PatColor == 0) ? new AdaptivePlanner() : null; AdaptiveDone = 0; AdaptivePlanned = 0; phoneStop = false; PhoneConnected = false; badCodes = 0; lockUntil = 0;
+            patWins = wins; patLvls = lvls; PhoneFiles = 0; adDark = null; planner = (cfg.PatternAdaptive && !PatVerify && PatColor == 0) ? new AdaptivePlanner(null, Math.Max(0.3, Math.Min(10, cfg.AdaptiveTolPct)) / 100.0, Math.Max(10, Math.Min(Profile.MaxPoints, cfg.AdaptiveMaxPoints))) : null; AdaptiveDone = 0; AdaptivePlanned = 0; phoneStop = false; PhoneConnected = false; badCodes = 0; lockUntil = 0;
             PhoneCode = System.Security.Cryptography.RandomNumberGenerator.GetInt32(10000).ToString("0000");
             string root = Path.Combine(Path.GetDirectoryName(Paths.ConfigPath) ?? Paths.Base, "captures");
             CaptureDir = Path.Combine(root, DateTime.Now.ToString("yyyyMMdd-HHmmss"));

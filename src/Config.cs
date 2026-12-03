@@ -44,6 +44,8 @@ namespace AblOverlay
         public string ChannelWeights { get; set; } = "0.3333,0.3333,0.3333";   // power weights of R, G, B (sum 1), fitted by Calibrate > Fit channel weights
         public bool UseChannelWeights { get; set; } = false;
         public bool PatternAdaptive { get; set; } = true;   // the PC picks the window sizes while measuring (white runs): few seed windows, then only where the curve bends
+        public double AdaptiveTolPct { get; set; } = 2;     // adaptive: split a gap when the measured middle differs from the prediction by more than this (lower = more points)
+        public int AdaptiveMaxPoints { get; set; } = 40;
         public int PatternColor { get; set; } = 0;   // 0 white, 1 red, 2 green, 3 blue
         public string VerifyWindows { get; set; } = "";                          // "" = automatic subset of the profile windows
 
