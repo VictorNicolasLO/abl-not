@@ -82,11 +82,11 @@ uniform float CurveLikeOverride < ui_category = "Curve"; ui_label = "curve_like 
 uniform float HybridAmount < ui_category = "Hybrid"; ui_label = "Linear share (0 = pure curve, 1 = full hybrid)"; ui_tooltip = "How much of the lift is allowed to be a plain linear gain. The linear gain is limited by the brightest area of the frame, so nothing needs compressing until the peak is reached. 0 gives the same result as the normal ColorControl curve."; ui_type = "slider"; ui_min = 0.0; ui_max = 1.0; > = 1.0;
 uniform float PeakMargin < ui_category = "Hybrid"; ui_label = "Peak margin (x)"; ui_tooltip = "The linear gain lifts the frame's brightest pixel (any channel) up to display peak / this value. 1 = lift the brightest pixel all the way to the peak (maximum linear, hard shoulder), 2 = only half way (default, gentle shoulder), larger = more of the lift is done by the curve."; ui_type = "slider"; ui_min = 1.0; ui_max = 4.0; > = 2.0;
 uniform float HybridKnee < ui_category = "Hybrid"; ui_label = "Shoulder start (fraction of the linear range)"; ui_tooltip = "Where the highlight shoulder starts, relative to the level the curve would reach the peak at. The shoulder maps the display peak input exactly to the display peak output. Lower = softer, earlier roll-off."; ui_type = "slider"; ui_min = 0.5; ui_max = 0.98; > = 0.85;
-uniform float TauPeakRelease < ui_category = "Hybrid"; ui_label = "Peak release time (s)"; ui_tooltip = "The measured frame peak rises instantly (so highlights never clip) and falls with this time constant, which stops the linear/curve split from pumping when a bright object leaves the screen. 0 = instant."; ui_type = "slider"; ui_min = 0.0; ui_max = 8.0; > = 0.0;
+uniform float TauPeakRelease < ui_category = "Hybrid"; ui_label = "Peak release time (s)"; ui_tooltip = "The measured frame peak rises instantly (so highlights never clip) and falls with this time constant, which stops the linear/curve split from pumping when a bright object leaves the screen. 0 = instant."; ui_type = "slider"; ui_min = 0.0; ui_max = 8.0; > = 0.7;
 
 // ---------------- Temporal ----------------
-uniform float TauUp   < ui_category = "Temporal"; ui_label = "Attack time, scene gets brighter (s)"; ui_type = "slider"; ui_min = 0.0; ui_max = 3.0; > = 0.0;
-uniform float TauDown < ui_category = "Temporal"; ui_label = "Release time, scene gets darker (s)";  ui_type = "slider"; ui_min = 0.0;  ui_max = 8.0; > = 0.0;
+uniform float TauUp   < ui_category = "Temporal"; ui_label = "Attack time, scene gets brighter (s)"; ui_type = "slider"; ui_min = 0.0; ui_max = 3.0; > = 0.2;
+uniform float TauDown < ui_category = "Temporal"; ui_label = "Release time, scene gets darker (s)";  ui_type = "slider"; ui_min = 0.0;  ui_max = 8.0; > = 1.0;
 
 uniform bool Debug < ui_label = "Debug bars"; > = true;
 

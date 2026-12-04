@@ -8,7 +8,7 @@ All shaders share the same monitor-profile model and the same controls; they dif
 |---|---|
 | `ABL_DTM_All.fx` | everything below in one shader (pick with *Tone curve*) |
 | `ABL_DTM_Classic.fx` | the all-in-one shader with the original 5-point profile (2/10/25/50/100%) and the original smoothing (0.25 s attack, 1.5 s release) |
-| `ABL_DTM_Hybrid.fx` | hybrid "linear + curve": while ABL limits, the frame's brightest pixel decides how much of the lift is a plain linear gain; the ColorControl curve only handles the rest. Every tone curve is selectable; own params under *Hybrid* (linear share, peak margin, shoulder start, peak release). 8-point profile, instant by default |
+| `ABL_DTM_Hybrid.fx` | hybrid "linear + curve": while ABL limits, the frame's brightest pixel decides how much of the lift is a plain linear gain; the ColorControl curve only handles the rest. Every tone curve is selectable; own params under *Hybrid* (linear share, peak margin, shoulder start, peak release). 8-point profile; smoothing defaults to 0.2 s attack, 1 s release, 0.7 s peak release |
 | `ABL_DTM_HybridClassic.fx` | the same hybrid logic on the Classic base (5-point profile, 0.25 s / 1.5 s smoothing, 0.7 s peak release) |
 | `ABL_DTM.fx` | ColorControl LUT curve (Reinhard-shaped): `L_d = L·(maxIn + L/(maxOut/c)²) / (maxIn + L)` |
 | `ABL_DTM_SoftClip.fx` | p-norm soft clip; hardness `p` |
