@@ -78,7 +78,7 @@ By default every shader has its own built-in profile (8 points; the Classic shad
 - Templates: **5** (2/10/25/50/100), **10** (1/2/5/10/15/25/35/50/75/100), **15** and **20** points (denser where the ABL curve is steepest, at small windows).
 - Or type your own list of window sizes in percent (0.1 to 100, 3 to 40 points; 100 is always included).
 - The shader is rewritten on the fly (the `//>>> ABL_PROFILE` block at the top of every `.fx`), so **all** tone curves, the Hybrid shaders, LUT mode, the *Patterns...* measurement and the *Calibrate...* graph use the same points. Existing profiles keep working: points they do not have are read off their curve.
-- Each point's peak is edited in the same window (live). The main window's *Export shader…* button writes the generated shader (with your current values) into the shaders folder, e.g. `ABL_DTM_All_p20pt.fx`, so it also works in ReShade.
+- Each point's peak is edited in the same window (live). The main window's *Export shader…* button writes the generated shader (with your current values) into the shaders folder, e.g. `ABL_DTM_Hybrid_p20pt.fx`, so it also works in ReShade.
 - *Built-in* goes back to each shader's own points.
 
 Measuring: with custom points, the test patterns show exactly those windows, so the phone app photographs them all (about 25 s per window: 20 points = 8 to 9 minutes). In *Calibrate...* only the largest window is mandatory, plus at least 4 photographed windows: windows you skip are taken from the curve through the measured ones. More points than about 12 only help when your photos are good (noise is around 3 to 5 percent), so 10 is the sensible default and 15/20 are for experiments.

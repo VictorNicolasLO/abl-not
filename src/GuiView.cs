@@ -219,7 +219,7 @@ namespace AblOverlay
             y = 322; bool shader = Cfg.Mode != 1; float h2 = 224;
             Card(L, y, Wd, h2); Label("How to apply it", L + 20, y + 20);
             float sx = L + 20, sw = Wd - 40; FillRR(sx, y + 46, sw, 46, 12, Al(0x0B0E14, 100));
-            string[] seg = { "LUT only", "Shader overlay" };
+            string[] seg = { "LUT only", "Shader overlay · experimental" };
             for (int i = 0; i < 2; i++)
             {
                 float bx = sx + 4 + i * (sw - 8) / 2, bw = (sw - 8) / 2 - (i == 0 ? 2 : 0), by = y + 50; int mode = i == 0 ? 1 : 0; bool on = Cfg.Mode == mode;
@@ -228,7 +228,7 @@ namespace AblOverlay
                 Text(seg[i], bx, by, bw, 38, 14, on ? cText : (Hov(id) ? cText : cMuted), on, 1);
                 hits.Add(new Hit { Id = id, X = bx, Y = by, W = bw, H = 38 });
             }
-            Text(shader ? "Shader overlay: highest quality. Draws a transparent layer over the screen and reads the picture directly."
+            Text(shader ? "Shader overlay (experimental): highest quality. Draws a transparent layer over the screen and reads the picture directly."
                         : "Default. Lightest and no overlay window: adjusts the display curve from the screen brightness.", L + 20, y + 100, Wd - 40, 40, 13, cMuted);
             if (shader)
             {

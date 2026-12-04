@@ -71,7 +71,7 @@ Windows SmartScreen may warn about an unsigned exe; the full source is here and 
 
 1. Turn HDR on in Windows.
 2. Run `abl-not.exe`, pick your **Monitor profile** (or **Custom** and type your own measured peaks).
-3. Leave the shader on *All-in-one* and press **Start overlay**. Use **Debug bars** to see the measured brightness.
+3. Leave the shader on *Hybrid* (the default; shader overlay is experimental) and press **Start overlay**. Use **Debug bars** to see the measured brightness.
 4. Hotkeys: `Ctrl+Alt+F10` overlay on/off, `Ctrl+Alt+F11` debug bars. The window can be minimized to the tray.
 
 ### Using another monitor

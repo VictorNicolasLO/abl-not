@@ -10,7 +10,7 @@ namespace AblOverlay
     public class Config
     {
         // --- what to run ---
-        public string Shader { get; set; } = "ABL_DTM_All.fx";   // file name inside the shaders folder (or a full path)
+        public string Shader { get; set; } = "ABL_DTM_Hybrid.fx";   // file name inside the shaders folder (or a full path)
         public string Display { get; set; } = "";                // "" = primary, or e.g. \\.\DISPLAY1
         public int Mode { get; set; } = 1;                       // default LUT. 0 = shader overlay (full quality), 1 = LUT / gamma ramp (fastest, no overlay)
         public string Preset { get; set; } = Presets.DefaultName; // monitor profile name, or "Custom"
@@ -209,7 +209,7 @@ namespace AblOverlay
         {
             ["ABL_DTM_All.fx"] = "All-in-one (pick the curve in parameters)",
             ["ABL_DTM_Classic.fx"] = "Classic: 5-point profile + smoothing 0.25 s / 1.5 s",
-            ["ABL_DTM_Hybrid.fx"] = "Hybrid: linear + curve, 8-point profile, instant",
+            ["ABL_DTM_Hybrid.fx"] = "Hybrid: linear + curve (default)",
             ["ABL_DTM_HybridClassic.fx"] = "Hybrid Classic: linear + curve, 5-point profile + smoothing",
             ["ABL_DTM.fx"] = "ColorControl curve (default)",
             ["ABL_DTM_Histogram.fx"] = "Histogram DTM (LG-like contrast)",
@@ -226,7 +226,7 @@ namespace AblOverlay
             var l = new List<string>();
             try { foreach (var f in Directory.GetFiles(ShaderDir, "ABL_DTM*.fx")) l.Add(System.IO.Path.GetFileName(f)); } catch { }
             l.Sort(StringComparer.OrdinalIgnoreCase);
-            int i = l.IndexOf("ABL_DTM_All.fx"); if (i > 0) { l.RemoveAt(i); l.Insert(0, "ABL_DTM_All.fx"); }
+            int i = l.IndexOf("ABL_DTM_Hybrid.fx"); if (i > 0) { l.RemoveAt(i); l.Insert(0, "ABL_DTM_Hybrid.fx"); }
             return l;
         }
     }
