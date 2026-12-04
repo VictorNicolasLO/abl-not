@@ -14,7 +14,7 @@ namespace AblOverlay
     public sealed class AdaptivePlanner
     {
         public static readonly double[] DefaultSeeds = { 1, 2, 5, 10, 25, 50, 100 };
-        public enum Rule { Bends, Step, Both }   // split a gap when the measured middle breaks the interpolation (Bends), when its ends differ by more than Step (Step), or either
+        public enum Rule { Bends, Step, Both, Budget }   // split a gap when the measured middle breaks the interpolation (Bends), when its ends differ by more than Step (Step), or either
 
         public class Job
         {
@@ -30,7 +30,7 @@ namespace AblOverlay
         public Func<long> Clock = () => Environment.TickCount64;   // milliseconds
         public long LeaseMs = 150000;                                // a photo that was captured but never analysed (upload lost) is asked for again after this
         public Rule Method = Rule.Both; public double StepLn = Math.Log(1.15);   // Step: neighbouring windows differing by more than this (ln of the ratio) are split
-        public double Tol = 0.02, MinRatio = 1.32, MandatoryRatio = 1.8; public int Cap = 40;
+        public double Tol = 0.02, MinRatio = 1.32, MandatoryRatio = 1.8, MaxGap = 3.3; public int Cap = 40;
         public double Sigma = 0.004;                              // photo noise, from the repeated window
         public readonly List<string> Notes = new List<string>();
         readonly object lk = new object();
@@ -44,17 +44,19 @@ namespace AblOverlay
         readonly Dictionary<double, double> errAt = new Dictionary<double, double>();
         readonly HashSet<int> seedGapMade = new HashSet<int>();
         readonly HashSet<int> seen = new HashSet<int>();
+        readonly HashSet<double> failed = new HashSet<double>();   // windows that could not be photographed usably (Budget does not queue them again)
 
         // stepPct: 15 = windows whose values differ by more than 15 % are split (Step / Both)
         public AdaptivePlanner(double[] seedList = null, double tol = 0.02, int cap = 40, Rule rule = Rule.Both, double stepPct = 15)
         {
             Method = rule; StepLn = Math.Log(1 + Math.Max(0.01, Math.Min(100, stepPct)) / 100.0);
-            var s = new List<double>(seedList != null && seedList.Length >= 2 ? seedList : (rule == Rule.Step ? new[] { 1.0, 100.0 } : DefaultSeeds)); s.Sort();
+            var s = new List<double>(seedList != null && seedList.Length >= 2 ? seedList : (rule == Rule.Step ? new[] { 1.0, 100.0 } : rule == Rule.Budget ? new[] { 1.0, 3.16, 10.0, 31.62, 100.0 } : DefaultSeeds)); s.Sort();
+            if (rule == Rule.Budget) MinRatio = 1.15;
             seeds = s.ToArray(); Tol = tol; Cap = Math.Max(seeds.Length + 2, cap);
             double bd = 1e9; foreach (double v in seeds) if (Math.Abs(Math.Log(v / 10)) <= bd) { bd = Math.Abs(Math.Log(v / 10)); repeatPct = v; }   // the seed nearest 10 % (the later one on a tie)
         }
-        bool UseBends { get { return Method != Rule.Step; } }
-        bool UseStep { get { return Method != Rule.Bends; } }
+        bool UseBends { get { return Method == Rule.Bends || Method == Rule.Both; } }
+        bool UseStep { get { return Method == Rule.Step || Method == Rule.Both; } }
 
         public double EffTol { get { return Tol; } }   // exactly what the user set (photo noise is only reported)
 
@@ -69,6 +71,7 @@ namespace AblOverlay
                 lock (lk)
                 {
                     int total = samples.Count + open.Count + retry.Count + gaps.Count + (seeds.Length - nextSeed) + (repeatIssued ? 0 : 1);
+                    if (Method == Rule.Budget) foreach (var bg in BudgetGaps()) if (bg.Score > Tol) total++;
                     for (int i = 0; i + 1 < seeds.Length; i++) if (!seedGapMade.Contains(i) && seeds[i + 1] / seeds[i] > MandatoryRatio) total++;
                     return Math.Min(Cap, Math.Max(total, samples.Count));
                 }
@@ -91,6 +94,7 @@ namespace AblOverlay
                 if (!repeatIssued && repeatPct > 0) { repeatIssued = true; return Issue(new Job { Pct = repeatPct, Repeat = true }); }
                 if (samples.Count + CountOpenWindows() < Cap)
                 {
+                    if (Method == Rule.Budget) { var bj = PickBudget(); if (bj != null) return Issue(bj); }
                     Gap best = null;
                     foreach (var g in gaps) if (best == null || Better(g, best)) best = g;
                     if (best != null)
@@ -106,6 +110,48 @@ namespace AblOverlay
             }
         }
         Reply Next2() { lock (lk) return Next(); }   // a gap that cannot be split (rounding) was dropped: look again
+
+        // Error budget: estimated interpolation error of every neighbouring pair of measured windows from the curvature at its ends
+        // (h^2/8 * second derivative in ln(window), taken on ln(value) and on the relative value, the larger one); pairs wider than MaxGap come first.
+        List<Gap> BudgetGaps()
+        {
+            var res = new List<Gap>();
+            var w = new List<double>(); var v = new List<double>();
+            foreach (var kv in samples) if (kv.Value.Count > 0) { w.Add(kv.Key); v.Add(Geo(kv.Value)); }
+            int n = w.Count; if (n < 3) return res;
+            var x = new double[n]; var ly = new double[n];
+            for (int i = 0; i < n; i++) { x[i] = Math.Log(w[i]); ly[i] = Math.Log(v[i]); }
+            var c = new double[n];
+            for (int i = 1; i + 1 < n; i++)
+            {
+                double h0 = x[i] - x[i - 1], h1 = x[i + 1] - x[i];
+                double da = 2 * ((ly[i + 1] - ly[i]) / h1 - (ly[i] - ly[i - 1]) / h0) / (h0 + h1);
+                double db = 2 * ((v[i + 1] - v[i]) / h1 - (v[i] - v[i - 1]) / h0) / (h0 + h1) / v[i];
+                c[i] = Math.Max(Math.Abs(da), Math.Abs(db));
+            }
+            c[0] = c[1]; c[n - 1] = c[n - 2];
+            for (int i = 0; i + 1 < n; i++)
+            {
+                double a = w[i], b = w[i + 1]; if (b / a < MinRatio) continue;
+                double m = Math.Round(Math.Sqrt(a * b), 2); if (m <= a || m >= b || samples.ContainsKey(m) || failed.Contains(m)) continue;
+                bool busy = false; foreach (var j in open.Values) if (j.Action == "window" && j.Pct > a && j.Pct < b) busy = true;
+                foreach (var j in retry) if (j.Action == "window" && j.Pct > a && j.Pct < b) busy = true;
+                if (busy) continue;
+                double h = x[i + 1] - x[i];
+                res.Add(new Gap { A = a, B = b, Score = b / a > MaxGap ? 1000 * (b / a) : h * h / 8 * Math.Max(c[i], c[i + 1]) });
+            }
+            return res;
+        }
+
+        Job PickBudget()
+        {
+            int pendingSeeds = 0; foreach (var j in open.Values) if (j.Seed) pendingSeeds++;
+            if (samples.Count < 3 && pendingSeeds > 0) return null;
+            Gap best = null;
+            foreach (var g in BudgetGaps()) if (best == null || g.Score > best.Score) best = g;
+            if (best == null || best.Score <= Tol) return null;
+            return new Job { Pct = Math.Round(Math.Sqrt(best.A * best.B), 2), GapA = best.A, GapB = best.B, Mandatory = best.Score >= 1000 };
+        }
 
         static bool Better(Gap a, Gap b)
         {
@@ -138,7 +184,8 @@ namespace AblOverlay
                 {
                     if (++j.Tries < 3) { j.Captured = false; j.Id = 0; j.ExpScale = expScale; j.Note = problem; retry.Add(j); return; }
                     Notes.Add(string.Format(CultureInfo.InvariantCulture, "{0:0.##} %: no usable photo ({1}); skipped.", j.Pct, problem));
-                    if (j.Seed) MakeSeedGaps();   // neighbours may now be adjacent
+                    failed.Add(j.Pct);
+                    if (j.Seed && Method != Rule.Budget) MakeSeedGaps();   // neighbours may now be adjacent
                     return;
                 }
                 if (!samples.TryGetValue(j.Pct, out var l)) samples[j.Pct] = l = new List<double>();
@@ -157,6 +204,11 @@ namespace AblOverlay
                     if (UseStep && Math.Exp(StepLn) - 1 < 3 * 1.22 * Sigma) Notes.Add(string.Format(CultureInfo.InvariantCulture, "Step {0:0.##} % is below about 3x the photo noise ({1:0.0} %): extra windows follow noise; the maximum number of points still limits the run.", (Math.Exp(StepLn) - 1) * 100, Sigma * 100));
                     if (UseBends && Tol < 3 * 1.22 * Sigma) Notes.Add(string.Format(CultureInfo.InvariantCulture, "Tolerance {0:0.##} % is below about 3x the photo noise ({1:0.0} %): the extra points follow noise; the maximum number of points still limits the run.", Tol * 100, Sigma * 100));
                     if (Math.Abs(Math.Log(l[0] / l[1])) > 0.03) Notes.Add("The two photos of the same window differ by more than 3 %: the screen or the room light may be drifting.");
+                }
+                if (Method == Rule.Budget)
+                {
+                    if (j.Repeat || j.Seed) { if (Tol < 1.3 * Sigma && repeatIssued && l.Count >= 2 && j.Repeat) Notes.Add(string.Format(CultureInfo.InvariantCulture, "Budget {0:0.##} % is close to the photo noise ({1:0.0} %): extra windows mostly follow noise; max points limits the run.", Tol * 100, Sigma * 100)); }
+                    return;   // the next window comes from the curvature of everything measured so far (PickBudget)
                 }
                 if (j.Seed) { MakeSeedGaps(); return; }
                 if (j.Repeat) return;

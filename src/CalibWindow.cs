@@ -56,7 +56,7 @@ namespace AblOverlay
         static int N = 10;
         static double[] vals = new double[10], measured;
         static double ymaxFix; static int drag = -1; static bool updating;
-        static CalibResult pending; static bool lastVerify, lastWinList; static IntPtr chkAdapt, edAdTol, edAdMax, cbAdMeth, edAdStep;
+        static CalibResult pending; static bool lastVerify, lastWinList; static IntPtr lblAdTol, chkAdapt, edAdTol, edAdMax, cbAdMeth, edAdStep;
         static RECT GR;     // graph rectangle in client coordinates
 
         public static string CapturesRoot { get { return Path.Combine(Path.GetDirectoryName(Paths.ConfigPath) ?? Paths.Base, "captures"); } }
@@ -119,16 +119,16 @@ namespace AblOverlay
             Win.SendMessageW(cbColor, 0x14E, (IntPtr)Math.Max(0, Math.Min(3, cfg.PatternColor)), IntPtr.Zero);
             y += 34;
             chkAdapt = Gui.Make(hw, "BUTTON", "Adaptive: the PC picks the windows", 0x10000 | 0x3, 0, 130, y, 240, 22, ID_ADAPT);
-            Gui.Make(hw, "STATIC", "tolerance %", 0, 0, 380, y + 3, 76, 20, 0);
-            edAdTol = Gui.Make(hw, "EDIT", cfg.AdaptiveTolPct.ToString("0.##", CultureInfo.InvariantCulture), 0x10000 | 0x80, 0x200, 458, y - 1, 50, 24, ID_ADTOL);
+            lblAdTol = Gui.Make(hw, "STATIC", "tolerance %", 0, 0, 380, y + 3, 76, 20, 0);
+            edAdTol = Gui.Make(hw, "EDIT", (cfg.AdaptiveMethod == 3 ? cfg.AdaptiveBudgetPct : cfg.AdaptiveTolPct).ToString("0.##", CultureInfo.InvariantCulture), 0x10000 | 0x80, 0x200, 458, y - 1, 50, 24, ID_ADTOL);
             Gui.Make(hw, "STATIC", "max points", 0, 0, 520, y + 3, 70, 20, 0);
             edAdMax = Gui.Make(hw, "EDIT", cfg.AdaptiveMaxPoints.ToString(CultureInfo.InvariantCulture), 0x10000 | 0x80, 0x200, 592, y - 1, 50, 24, ID_ADMAX);
             Win.SendMessageW(chkAdapt, 0xF1, (IntPtr)(cfg.PatternAdaptive ? 1 : 0), IntPtr.Zero);
             y += 30;
             Gui.Make(hw, "STATIC", "method", 0, 0, 130, y + 3, 50, 20, 0);
             cbAdMeth = Gui.Make(hw, "COMBOBOX", "", 0x3 | 0x200000 | 0x10000, 0, 184, y, 190, 120, ID_ADMETH);
-            foreach (var mn in new[] { "Curve bends", "Step size", "Both" }) Win.SendMessageW(cbAdMeth, 0x143, IntPtr.Zero, mn);
-            Win.SendMessageW(cbAdMeth, 0x14E, (IntPtr)Math.Max(0, Math.Min(2, cfg.AdaptiveMethod)), IntPtr.Zero);
+            foreach (var mn in new[] { "Curve bends", "Step size", "Both", "Error budget" }) Win.SendMessageW(cbAdMeth, 0x143, IntPtr.Zero, mn);
+            Win.SendMessageW(cbAdMeth, 0x14E, (IntPtr)Math.Max(0, Math.Min(3, cfg.AdaptiveMethod)), IntPtr.Zero);
             Gui.Make(hw, "STATIC", "step %", 0, 0, 380, y + 3, 76, 20, 0);
             edAdStep = Gui.Make(hw, "EDIT", cfg.AdaptiveStepPct.ToString("0.##", CultureInfo.InvariantCulture), 0x10000 | 0x80, 0x200, 458, y - 1, 50, 24, ID_ADSTEP);
             AdaptiveEnable();
@@ -201,8 +201,10 @@ namespace AblOverlay
 
         static void AdaptiveEnable()
         {
-            int m = Math.Max(0, Math.Min(2, cfg.AdaptiveMethod));
-            Win.EnableWindow(edAdTol, m != 1); Win.EnableWindow(edAdStep, m != 0);
+            int m = Math.Max(0, Math.Min(3, cfg.AdaptiveMethod));
+            Win.EnableWindow(edAdTol, m != 1); Win.EnableWindow(edAdStep, m == 1 || m == 2);
+            Win.SetWindowTextW(lblAdTol, m == 3 ? "budget %" : "tolerance %");
+            Win.SetWindowTextW(edAdTol, (m == 3 ? cfg.AdaptiveBudgetPct : cfg.AdaptiveTolPct).ToString("0.##", CultureInfo.InvariantCulture));
         }
 
         static void Analyze()
@@ -463,7 +465,7 @@ namespace AblOverlay
                             else if (id == ID_PCOLOR && code == 1) { int ci = (int)Win.SendMessageW(cbColor, 0x147, IntPtr.Zero, IntPtr.Zero); cfg.PatternColor = Math.Max(0, ci); Gui.MarkDirty(); }
                             else if (id == ID_FITCH && code == 0) FitChannels();
                             else if (id == ID_ADAPT && code == 0) { cfg.PatternAdaptive = (int)Win.SendMessageW(chkAdapt, 0xF0, IntPtr.Zero, IntPtr.Zero) == 1; Gui.MarkDirty(); }
-                            else if (id == ID_ADTOL && code == 0x300) { if (double.TryParse(Txt(edAdTol).Trim().Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out double tv) && tv >= 0.01 && tv <= 10) { cfg.AdaptiveTolPct = tv; Gui.MarkDirty(); } }
+                            else if (id == ID_ADTOL && code == 0x300) { if (double.TryParse(Txt(edAdTol).Trim().Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out double tv) && tv >= 0.01 && tv <= 10) { if (cfg.AdaptiveMethod == 3) cfg.AdaptiveBudgetPct = tv; else cfg.AdaptiveTolPct = tv; Gui.MarkDirty(); } }
                             else if (id == ID_ADSTEP && code == 0x300) { if (double.TryParse(Txt(edAdStep).Trim().Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out double sv) && sv >= 0.01 && sv <= 100) { cfg.AdaptiveStepPct = sv; Gui.MarkDirty(); } }
                             else if (id == ID_ADMETH && code == 1) { int mi = (int)Win.SendMessageW(cbAdMeth, 0x147, IntPtr.Zero, IntPtr.Zero); if (mi >= 0) { cfg.AdaptiveMethod = mi; Gui.MarkDirty(); AdaptiveEnable(); } }
                             else if (id == ID_ADMAX && code == 0x300) { if (int.TryParse(Txt(edAdMax).Trim(), out int mv) && mv >= 10 && mv <= Profile.MaxPoints) { cfg.AdaptiveMaxPoints = mv; Gui.MarkDirty(); } }

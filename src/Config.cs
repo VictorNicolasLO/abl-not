@@ -45,8 +45,9 @@ namespace AblOverlay
         public bool UseChannelWeights { get; set; } = false;
         public bool PatternAdaptive { get; set; } = true;   // the PC picks the window sizes while measuring (white runs): few seed windows, then only where the curve bends
         public double AdaptiveTolPct { get; set; } = 2;     // adaptive: split a gap when the measured middle differs from the prediction by more than this (lower = more points)
-        public int AdaptiveMethod { get; set; } = 2;         // 0 curve bends, 1 step size, 2 both
+        public int AdaptiveMethod { get; set; } = 2;         // 0 curve bends, 1 step size, 2 both, 3 error budget
         public double AdaptiveStepPct { get; set; } = 15;    // step size / both: windows whose values differ by more than this are split (up to 100)
+        public double AdaptiveBudgetPct { get; set; } = 1;   // error budget method: split until the estimated interpolation error of every gap is below this
         public int AdaptiveMaxPoints { get; set; } = 40;
         public int PatternColor { get; set; } = 0;   // 0 white, 1 red, 2 green, 3 blue
         public string VerifyWindows { get; set; } = "";                          // "" = automatic subset of the profile windows
