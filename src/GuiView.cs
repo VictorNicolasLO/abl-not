@@ -258,7 +258,7 @@ namespace AblOverlay
 
             // footer
             Link("options", "Options ▾", L, fy); Link("lutdbg", "LUT live view", L + 92, fy); Link("folder", "Open folder", L + 208, fy);
-            Text("v0.1 · not for release", L + Wd - 200, fy, 200, 22, 12, cMuted, false, 2);
+            Text("v0.2 beta", L + Wd - 200, fy, 200, 22, 12, cMuted, false, 2);
         }
         static IntPtr gDc;
         static void DrawCurve(float x, float y, float w, float h)

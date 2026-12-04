@@ -19,4 +19,4 @@ If a window is reported as clipped, the phone cannot go short enough: use an ND 
 
 ## Build
 
-GitHub Actions builds `abl-not-camera.apk` (debug-signed; enable "install unknown apps" to sideload). Locally: `cd android && gradle assembleDebug` with the Android SDK installed.
+GitHub Actions builds `abl-not-calibration.apk` (debug-signed; enable "install unknown apps" to sideload). Locally: `cd android && gradle assembleDebug` with the Android SDK installed.
