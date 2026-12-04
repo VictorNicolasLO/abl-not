@@ -72,7 +72,7 @@ namespace AblOverlay
                 {
                     int total = samples.Count + open.Count + retry.Count + gaps.Count + (seeds.Length - nextSeed) + (repeatIssued ? 0 : 1);
                     if (Method == Rule.Budget) foreach (var bg in BudgetGaps()) if (bg.Score > Tol) total++;
-                    for (int i = 0; i + 1 < seeds.Length; i++) if (!seedGapMade.Contains(i) && seeds[i + 1] / seeds[i] > MandatoryRatio) total++;
+                    if (Method != Rule.Budget) for (int i = 0; i + 1 < seeds.Length; i++) if (!seedGapMade.Contains(i) && seeds[i + 1] / seeds[i] > MandatoryRatio) total++;
                     return Math.Min(Cap, Math.Max(total, samples.Count));
                 }
             }
