@@ -23,7 +23,7 @@ import java.util.Locale
 import kotlin.math.roundToLong
 
 /**
- * abl-not camera: photographs the abl-not test patterns (RAW, manual exposure) and sends the files to the PC.
+ * abl-not calibration: photographs the abl-not test patterns (RAW, manual exposure) and sends the files to the PC.
  * 1. On the PC: abl-not > Calibrate... > Start test patterns (the status line shows the address).
  * 2. Here: the PC is found automatically (or tap "Find PC"); type the 4-digit code shown on the PC, point the phone at the middle of the screen (tripod), tap "Lock focus", then "Start measurement".
  */
@@ -117,7 +117,7 @@ class MainActivity : Activity() {
         val side = LinearLayout(this); side.orientation = LinearLayout.VERTICAL; side.setPadding(dp(16), dp(4), dp(4), dp(4))
         root.addView(side, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
 
-        val title = TextView(this); title.text = "abl-not camera"; title.textSize = 17f; title.setTextColor(cText); title.setTypeface(title.typeface, android.graphics.Typeface.BOLD)
+        val title = TextView(this); title.text = "abl-not calibration"; title.textSize = 17f; title.setTextColor(cText); title.setTypeface(title.typeface, android.graphics.Typeface.BOLD)
         side.addView(title)
         val pcRow = LinearLayout(this); pcRow.orientation = LinearLayout.HORIZONTAL; pcRow.gravity = Gravity.CENTER_VERTICAL
         pcDot = View(this); pcDot.background = shape(cMuted, 0, 6)

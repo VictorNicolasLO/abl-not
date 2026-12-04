@@ -78,7 +78,6 @@ namespace AblOverlay
                 : "Built-in profile: each shader uses its own points (8 for most, 5 for the Classic ones). Choose a template or type a list to switch to custom points.",
                 0, 0, 14, y, 690, 36, 0);
             y += 44;
-            Gui.Make(hw, "BUTTON", "Export shader (.fx)...", 0x10000, 0, 14, y, 200, 30, ID_EXPORT);
             Gui.Make(hw, "BUTTON", "Close", 0x10000, 0, 598, y, 106, 30, ID_CLOSE);
         }
 
@@ -95,8 +94,9 @@ namespace AblOverlay
             Open(Gui.MainHandle, cfg);
         }
 
-        static void Export()
+        public static void Export(IntPtr owner, Config c)
         {
+            var cfg = c; var Handle = owner;
             try
             {
                 var w = Profile.Current(cfg);
@@ -132,7 +132,7 @@ namespace AblOverlay
                                 if (p == null) Win.MessageBoxW(h, "Could not read the list. Use numbers between 0.1 and 100 separated by commas, 3 to " + Profile.MaxPoints + " points.", "abl-not", 0x30);
                                 else Choose(p);
                             }
-                            else if (code == 0 && id == ID_EXPORT) Export();
+                            
                             else if (code == 0 && id == ID_CLOSE) Win.DestroyWindow(h);
                             else if (id >= ID_VAL && id < ID_VAL + win.Length && code == 0x300 && !updating)
                             {

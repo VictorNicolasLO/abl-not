@@ -49,6 +49,7 @@ namespace AblOverlay
         public double AdaptiveStepPct { get; set; } = 15;    // step size / both: windows whose values differ by more than this are split (up to 100)
         public double AdaptiveBudgetPct { get; set; } = 0.5;   // error budget method: split until the estimated interpolation error of every gap is below this
         public int AdaptiveMaxPoints { get; set; } = 60;
+        public bool Experimental { get; set; } = false;      // shows the experimental settings (colour test patterns, channel power weights); off = hidden and not applied
         public int PatternColor { get; set; } = 0;   // 0 white, 1 red, 2 green, 3 blue
         public string VerifyWindows { get; set; } = "";                          // "" = automatic subset of the profile windows
 

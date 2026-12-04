@@ -44,7 +44,7 @@ namespace AblOverlay
         public static void StartPatterns(Config cfg, bool resumeOverlay, bool verify = false)
         {
             if (PatRunning) return;
-            PatVerify = verify; PatColor = Math.Max(0, Math.Min(3, cfg.PatternColor));
+            PatVerify = verify; PatColor = cfg.Experimental ? Math.Max(0, Math.Min(3, cfg.PatternColor)) : 0;
             Quit = false;   // Engine.Stop() (called just before, to free the display) leaves Quit set, which would end the pattern loop at once
             patQuit = false; patCmd = 0; PatRunning = true; PatStatus = "Starting patterns...";
             var c = cfg;
@@ -181,7 +181,7 @@ float4 main(float4 pos : SV_Position) : SV_Target
                 if (cfg.PhoneServer && PhoneUrl.Length > 0)
                 {   // small window with the address + pairing code until a phone connects (or a key is pressed); it would disturb the measurement otherwise
                     infoFont = Win.CreateFontW(-34, 0, 0, 0, 700, 0, 0, 0, 1, 0, 0, 5, 0, "Segoe UI");
-                    string txt = "Phone camera app\r\n" + PhoneUrl.Replace("http://", "") + "\r\nCODE   " + PhoneCode + "\r\n(the app can also find this PC by itself)";
+                    string txt = "abl-not calibration app\r\n" + PhoneUrl.Replace("http://", "") + "\r\nCODE   " + PhoneCode + "\r\n(the app can also find this PC by itself)";
                     infoWnd = Native.CreateWindowExW(0x08 | 0x80 | 0x08000000, "STATIC", txt, 0x80000000 | 0x10000000 | 0x800000 | 0x1, rc.L + 40, rc.T + 40, 760, 250, IntPtr.Zero, IntPtr.Zero, inst, IntPtr.Zero);
                     Win.SendMessageW(infoWnd, 0x30, infoFont, (IntPtr)1);
                     Native.SetWindowPos(infoWnd, new IntPtr(-1), rc.L + 40, rc.T + 40, 760, 250, 0x10 | 0x40);

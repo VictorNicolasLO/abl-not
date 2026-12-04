@@ -85,7 +85,7 @@ namespace AblOverlay
                 Native.RegisterClassW(ref wc); registered = true;
             }
             const uint style = 0x00CA0000 | 0x02000000;   // caption, system menu, minimize box, clip children
-            RECT r = new RECT { L = 0, T = 0, R = Gui.S(Profile.WinWidth(N)), B = Gui.S(828 + 30 * Profile.Rows(N)) };
+            RECT r = new RECT { L = 0, T = 0, R = Gui.S(Profile.WinWidth(N)), B = Gui.S(828 - (cfg.Experimental ? 0 : 44) + 30 * Profile.Rows(N)) };
             Win.AdjustWindowRectEx(ref r, style, false, 0);
             Handle = Native.CreateWindowExW(0, "AblOverlayCalib", "abl-not - calibrate the ABL profile", style, unchecked((int)0x80000000), unchecked((int)0x80000000), r.R - r.L, r.B - r.T, owner, IntPtr.Zero, inst, IntPtr.Zero);
             Win.SendMessageW(Handle, 0x80, (IntPtr)1, Gui.IconBig); Win.SendMessageW(Handle, 0x80, IntPtr.Zero, Gui.IconSmall);
@@ -110,13 +110,17 @@ namespace AblOverlay
         static void Build()
         {
             IntPtr hw = Handle; int y = 14; WW = Profile.WinWidth(N);
+            btnFit = chkUse = lblWeights = cbColor = IntPtr.Zero;
             Gui.Make(hw, "STATIC", "1. Photos", 0, 0, 14, y + 4, 110, 20, 0);
             btnPats = Gui.Make(hw, "BUTTON", Engine.PatRunning ? "Stop test patterns" : "Start test patterns", 0x10000, 0, 130, y - 1, 170, 28, ID_PATS);
             lblPats = Gui.Make(hw, "STATIC", "Shows the " + N + " window sizes full screen; open the phone app and point it at the monitor.", 0, 0, 310, y + 1, WW - 310 - 200, 34, ID_PATSTATUS);
-            Gui.Make(hw, "STATIC", "color", 0, 0, WW - 186, y + 4, 40, 20, 0);
-            cbColor = Gui.Make(hw, "COMBOBOX", "", 0x3 | 0x200000 | 0x10000, 0, WW - 142, y, 130, 140, ID_PCOLOR);
-            foreach (var cn in new[] { "White", "Red", "Green", "Blue" }) Win.SendMessageW(cbColor, 0x143, IntPtr.Zero, cn);
-            Win.SendMessageW(cbColor, 0x14E, (IntPtr)Math.Max(0, Math.Min(3, cfg.PatternColor)), IntPtr.Zero);
+            if (cfg.Experimental)   // experimental: colour test patterns
+            {
+                Gui.Make(hw, "STATIC", "color", 0, 0, WW - 186, y + 4, 40, 20, 0);
+                cbColor = Gui.Make(hw, "COMBOBOX", "", 0x3 | 0x200000 | 0x10000, 0, WW - 142, y, 130, 140, ID_PCOLOR);
+                foreach (var cn in new[] { "White", "Red", "Green", "Blue" }) Win.SendMessageW(cbColor, 0x143, IntPtr.Zero, cn);
+                Win.SendMessageW(cbColor, 0x14E, (IntPtr)Math.Max(0, Math.Min(3, cfg.PatternColor)), IntPtr.Zero);
+            }
             y += 34;
             chkAdapt = Gui.Make(hw, "BUTTON", "Adaptive: the PC picks the windows", 0x10000 | 0x3, 0, 130, y, 240, 22, ID_ADAPT);
             lblAdTol = Gui.Make(hw, "STATIC", "tolerance %", 0, 0, 380, y + 3, 76, 20, 0);
@@ -140,12 +144,15 @@ namespace AblOverlay
             Gui.Make(hw, "STATIC", "windows (%)", 0, 0, 508, y + 4, 70, 20, 0);
             edVWins = Gui.Make(hw, "EDIT", cfg.VerifyWindows ?? "", 0x10000 | 0x80, 0x200, 580, y, WW - 594, 24, ID_VWINS);
             y += 40;
-            btnFit = Gui.Make(hw, "BUTTON", "Fit channel weights", 0x10000, 0, 130, y - 1, 170, 28, ID_FITCH);
-            Gui.Make(hw, "STATIC", "From the newest white, red, green and blue runs", 0, 0, 14, y + 1, 112, 34, 0);
-            lblWeights = Gui.Make(hw, "STATIC", WeightsText(cfg), 0, 0, 310, y + 4, 230, 20, 0);
-            chkUse = Gui.Make(hw, "BUTTON", "Use channel weights", 0x10000 | 0x3, 0, WW - 190, y + 2, 176, 22, ID_USECH);
-            Win.SendMessageW(chkUse, 0xF1, (IntPtr)(cfg.UseChannelWeights ? 1 : 0), IntPtr.Zero);
-            y += 44;
+            if (cfg.Experimental)   // experimental: per-channel power weights
+            {
+                btnFit = Gui.Make(hw, "BUTTON", "Fit channel weights", 0x10000, 0, 130, y - 1, 170, 28, ID_FITCH);
+                Gui.Make(hw, "STATIC", "From the newest white, red, green and blue runs", 0, 0, 14, y + 1, 112, 34, 0);
+                lblWeights = Gui.Make(hw, "STATIC", WeightsText(cfg), 0, 0, 310, y + 4, 230, 20, 0);
+                chkUse = Gui.Make(hw, "BUTTON", "Use channel weights", 0x10000 | 0x3, 0, WW - 190, y + 2, 176, 22, ID_USECH);
+                Win.SendMessageW(chkUse, 0xF1, (IntPtr)(cfg.UseChannelWeights ? 1 : 0), IntPtr.Zero);
+                y += 44;
+            }
             Gui.Make(hw, "STATIC", "Capture folder", 0, 0, 14, y + 4, 110, 20, 0);
             cbFolder = Gui.Make(hw, "COMBOBOX", "", 0x3 | 0x200000 | 0x10000, 0, 130, y, WW - 294, 220, ID_FOLDER);
             Gui.Make(hw, "BUTTON", "Refresh", 0x10000, 0, WW - 150, y - 1, 130, 26, ID_REFRESH);
@@ -197,6 +204,13 @@ namespace AblOverlay
             }
             catch { }
             if (folders.Count > 0) Win.SendMessageW(cbFolder, 0x14E, IntPtr.Zero, IntPtr.Zero);
+        }
+
+        // the Experimental switch in the main window changed: rebuild this window (it has fewer / more rows)
+        public static void ExperimentalChanged()
+        {
+            if (Handle == IntPtr.Zero) return;
+            Win.DestroyWindow(Handle); Open(ownerH, cfg);
         }
 
         static void AdaptiveEnable()

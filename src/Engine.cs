@@ -196,7 +196,7 @@ namespace AblOverlay
                 foreach (var u in unis)
                 {
                     double v = cfg.Params.TryGetValue(u.Name, out double pv) ? pv : u.Def;
-                    if (cfg.UseChannelWeights)
+                    if (cfg.UseChannelWeights && cfg.Experimental)
                     {   // fitted per-channel power weights (Calibrate > Fit channel weights) replace the luma estimate
                         var cw = Calib.ParseWeights(cfg.ChannelWeights);
                         if (u.Name == "UsePowerWeights") v = 1; else if (u.Name == "WeightR") v = cw[0]; else if (u.Name == "WeightG") v = cw[1]; else if (u.Name == "WeightB") v = cw[2];

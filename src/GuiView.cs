@@ -212,7 +212,8 @@ namespace AblOverlay
             string rng = vals.Length > 0 ? Math.Round(vals[0]).ToString(CultureInfo.InvariantCulture) + " → " + Math.Round(vals[vals.Length - 1]).ToString(CultureInfo.InvariantCulture) + " nits" : "";
             Text(rng, L + 276, py + 22, 200, 24, 15, cText, true);
             Text(wins.Length + " profile points", L + 276, py + 48, 200, 22, 13, cMuted);
-            Btn("points", "Edit points", L + Wd - 20 - 16 - 108, py + 32, 108, 36, false, true);
+            Btn("points", "Edit points", L + Wd - 20 - 16 - 120, py + 12, 120, 34, false, true);
+            Btn("export", "Export shader…", L + Wd - 20 - 16 - 120, py + 54, 120, 34, false);
 
             // mode card
             y = 322; bool shader = Cfg.Mode != 1; float h2 = 224;
@@ -344,6 +345,7 @@ namespace AblOverlay
                     }
                 case "savepreset": OnCommand(ID_SAVEPRESET, 0, IntPtr.Zero); break;
                 case "points": OnCommand(ID_POINTS, 0, IntPtr.Zero); break;
+                case "export": PointsWindow.Export(h, Cfg); break;
                 case "mode1": case "mode0":
                     Win.SendMessageW(cbMode, 0x14E, (IntPtr)(id == "mode1" ? 1 : 0), IntPtr.Zero); OnCommand(ID_MODE, 1, IntPtr.Zero); break;
                 case "shader":
@@ -373,11 +375,13 @@ namespace AblOverlay
                         for (int i = 0; i < opts.Count; i++) Win.AppendMenuW(menu, (uint)(opts[i].Get() ? 8 : 0), (UIntPtr)(i + 1), opts[i].Text);
                         Win.AppendMenuW(menu, 0x800, UIntPtr.Zero, null);
                         Win.AppendMenuW(menu, (uint)(Engine.DebugOn ? 8 : 0), (UIntPtr)(opts.Count + 1), "Debug bars");
+                        Win.AppendMenuW(menu, (uint)(Cfg.Experimental ? 8 : 0), (UIntPtr)(opts.Count + 2), "Experimental features (colour calibration, channel weights)");
                         var hh = hits.Find(t => t.Id == id); var pt = new POINT { X = (int)(hh.X * Sc), Y = (int)(hh.Y * Sc) }; ClientToScreen(h, ref pt);
                         Win.SetForegroundWindow(h);
                         int cmd = Win.TrackPopupMenu(menu, 0x100 | 0x20 /*bottom align*/, pt.X, pt.Y, 0, h, IntPtr.Zero); Win.DestroyMenu(menu);
                         if (cmd >= 1 && cmd <= opts.Count) { var o = opts[cmd - 1]; o.Set(!o.Get()); dirty = true; if (o.Restart) RestartIfRunning(); }
                         else if (cmd == opts.Count + 1) ToggleDebug();
+                        else if (cmd == opts.Count + 2) { Cfg.Experimental = !Cfg.Experimental; dirty = true; CalibWindow.ExperimentalChanged(); Gui.ChannelWeightsChanged(); }
                         break;
                     }
             }

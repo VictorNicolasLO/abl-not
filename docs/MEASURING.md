@@ -42,7 +42,7 @@ For photos use RAW, manual and fixed ISO/shutter/white balance/focus on a tripod
 
 ## Phone camera app (Android)
 
-While the Patterns window is open, abl-not also starts a small server (default port 8765, `PhoneServer` / `PhonePort` in `abl-not.json`). The status line shows the address. The **abl-not camera** Android app (`android/`) connects to it, steps through the windows, takes a manually exposed RAW photo of each and sends them back; they are saved in `captures/<date-time>/` next to `abl-not.json`. See `android/README.md`. The server listens on all interfaces (0.0.0.0) only while the patterns are open. A small window on the monitor shows the address and a random 4-digit pairing code; every request must carry the code (5 wrong codes lock it for a minute), and the window closes when a phone connects. The phone app finds the PC by a UDP broadcast on port 8766 (answers carry only the port and the PC name, never the code). Photos are not encrypted on the network, so use it on a network you trust.
+While the Patterns window is open, abl-not also starts a small server (default port 8765, `PhoneServer` / `PhonePort` in `abl-not.json`). The status line shows the address. The **abl-not calibration** Android app (`android/`) connects to it, steps through the windows, takes a manually exposed RAW photo of each and sends them back; they are saved in `captures/<date-time>/` next to `abl-not.json`. See `android/README.md`. The server listens on all interfaces (0.0.0.0) only while the patterns are open. A small window on the monitor shows the address and a random 4-digit pairing code; every request must carry the code (5 wrong codes lock it for a minute), and the window closes when a phone connects. The phone app finds the PC by a UDP broadcast on port 8766 (answers carry only the port and the PC name, never the code). Photos are not encrypted on the network, so use it on a network you trust.
 
 ## Calibrate... (analyze the phone photos)
 
@@ -78,7 +78,7 @@ By default every shader has its own built-in profile (8 points; the Classic shad
 - Templates: **5** (2/10/25/50/100), **10** (1/2/5/10/15/25/35/50/75/100), **15** and **20** points (denser where the ABL curve is steepest, at small windows).
 - Or type your own list of window sizes in percent (0.1 to 100, 3 to 40 points; 100 is always included).
 - The shader is rewritten on the fly (the `//>>> ABL_PROFILE` block at the top of every `.fx`), so **all** tone curves, the Hybrid shaders, LUT mode, the *Patterns...* measurement and the *Calibrate...* graph use the same points. Existing profiles keep working: points they do not have are read off their curve.
-- Each point's peak is edited in the same window (live). *Export shader (.fx)...* writes the generated shader (with your current values) into the shaders folder, e.g. `ABL_DTM_All_p20pt.fx`, so it also works in ReShade.
+- Each point's peak is edited in the same window (live). The main window's *Export shader…* button writes the generated shader (with your current values) into the shaders folder, e.g. `ABL_DTM_All_p20pt.fx`, so it also works in ReShade.
 - *Built-in* goes back to each shader's own points.
 
 Measuring: with custom points, the test patterns show exactly those windows, so the phone app photographs them all (about 25 s per window: 20 points = 8 to 9 minutes). In *Calibrate...* only the largest window is mandatory, plus at least 4 photographed windows: windows you skip are taken from the curve through the measured ones. More points than about 12 only help when your photos are good (noise is around 3 to 5 percent), so 10 is the sensible default and 15/20 are for experiments.
@@ -91,7 +91,9 @@ The analyzer compares each scene with the smallest window of the same level (whi
 
 Assumptions: mean-brightness estimation mode, low-level lift roughly linear, small glare bias on large windows.
 
-## Channel power weights (optional)
+## Channel power weights (optional, experimental)
+
+This is hidden by default: turn on **Options > Experimental features** in the main window. It adds the colour selector next to "Start test patterns" and the "Fit channel weights" row in Calibrate..., and only then are fitted weights used.
 
 The panel's ABL limits the power load, and red, green and blue cost different power. Instead of plain luma, the scene load can be measured as `wR*R + wG*G + wB*B` (weights sum to 1, so white behaves as before).
 
