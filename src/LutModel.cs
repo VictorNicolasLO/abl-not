@@ -92,7 +92,7 @@ namespace AblOverlay
         public double[] ProfileMeans() { return Means(Peaks()); }
         public double Param(string n, double d) { return P(n, d); }
 
-        public bool HybridOn { get { return P("HybridAmount", 0) > 0.0001; } }
+        public bool HybridOn { get { return P("HybridOn", 1) > 0.5; } }
 
         // The shader's tone curves (CurveType): f(x) for input nits x, total gain g = D / curve_like, display peak D. x -> D maps to D for all of them.
         double Core(double x, double g, double D)
@@ -151,7 +151,6 @@ namespace AblOverlay
             if (HybridOn && g > 1.0001)
             {
                 gl = Math.Min(Math.Max(D / (Math.Max(pk, 1.0) * P("PeakMargin", 2.0)), 1.0), g);
-                gl = 1.0 + (gl - 1.0) * Math.Min(1.0, P("HybridAmount", 0));
             }
             double gr = g / gl;
             double x0 = D / gl, xk = P("HybridKnee", 0.85) * x0, fk = 0, sk = 0, dl = 0, b = 0, sD = 0;
@@ -209,7 +208,7 @@ namespace AblOverlay
             add("TailScale", "Extension strength beyond the profile", "Curve", "float", 1, 0, 2, null);
             add("MinCurveLike", "Lowest allowed peak (nits)", "Curve", "float", 120, 50, 500, null);
             add("CurveLikeOverride", "curve_like manual override (0 = automatic)", "Curve", "float", 0, 0, 1000, null);
-            add("HybridAmount", "Linear share (0 = off, plain curve)", "Hybrid (linear + curve)", "float", 0, 0, 1, null);
+            add("HybridOn", "Hybrid: linear + curve (off = plain curve)", "Hybrid (linear + curve)", "bool", 1, 0, 1, null);
             add("PeakMargin", "Peak margin (x)", "Hybrid (linear + curve)", "float", 2, 1, 4, null);
             add("HybridKnee", "Shoulder start (fraction of the linear range)", "Hybrid (linear + curve)", "float", 0.85, 0.5, 0.98, null);
             add("TauPeakRelease", "Peak release time (s)", "Hybrid (linear + curve)", "float", 0, 0, 8, null);

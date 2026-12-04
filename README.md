@@ -42,7 +42,7 @@ It ships as
 
 In LUT mode the display's ramp is restored to identity when you stop, switch mode or exit. If the app is killed and the image looks off, start it in LUT mode and press Stop once. LUT mode measures the signal *before* the ramp, so there is no feedback.
 
-LUT mode also has the optional **hybrid (linear + curve)** lift (Parameters > *Hybrid*, off by default: set *Linear share* above 0). It uses the brightest channel of the frame to decide how much of the lift is a plain linear gain; the ColorControl curve handles the rest. Because the ramp is the same for R, G and B, it works per channel.
+LUT mode also has the optional **hybrid (linear + curve)** lift (Parameters > *Hybrid*, on by default: untick *Hybrid: linear + curve* for the plain curve). It uses the brightest channel of the frame to decide how much of the lift is a plain linear gain; the ColorControl curve handles the rest. Because the ramp is the same for R, G and B, it works per channel.
 
 **Profile points (experimental):** choose 5 / 10 / 15 / 20 points or your own list of window sizes for the shaders, LUT mode and the phone measurement (see docs/MEASURING.md).
 

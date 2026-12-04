@@ -153,7 +153,7 @@ namespace AblOverlay
             {
                 double c = Math.Max(Math.Min(D + (cur.Target - D) * model.Param("CompStrength", 1), D), 1.0), g = D / c;
                 double gl = 1.0;
-                if (model.HybridOn && g > 1.0001) { gl = Math.Min(Math.Max(D / (Math.Max(cur.PeakCh, 1.0) * model.Param("PeakMargin", 2.0)), 1.0), g); gl = 1.0 + (gl - 1.0) * Math.Min(1.0, model.Param("HybridAmount", 0)); }
+                if (model.HybridOn && g > 1.0001) { gl = Math.Min(Math.Max(D / (Math.Max(cur.PeakCh, 1.0) * model.Param("PeakMargin", 2.0)), 1.0), g); }
                 double win = Math.Min(1, Math.Max(0, cur.Mean / Math.Max(cur.Peak, 1.0))) * 100.0;
                 Txt(mem, m, ty, "mean " + N0(cur.Mean) + " nits   |   frame peak " + N0(cur.PeakCh) + " nits (area peak " + N0(cur.Peak) + ")   |   equivalent window ~" + N0(win) + " %   |   above thresholds: " + N0(f1 * 100) + " % / " + N0(f2 * 100) + " %");
                 Txt(mem, m, ty + Gui.S(22), "curve_like " + N0(cur.Target) + " nits   |   gain " + g.ToString("0.00", CultureInfo.InvariantCulture) + "x" + (model.HybridOn ? " = linear " + gl.ToString("0.00", CultureInfo.InvariantCulture) + "x * curve " + (g / gl).ToString("0.00", CultureInfo.InvariantCulture) + "x" : "") + "   |   " + Engine.Perf);

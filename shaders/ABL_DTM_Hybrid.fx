@@ -7,7 +7,7 @@
  * therefore keep their exact proportions up to the peak, with the curve's gain still applied in the shadows. A short shoulder
  * maps display-peak input exactly to display-peak output.
  *
- * Works with every tone curve of ABL_DTM_All.fx (pick under "Tone curve"); Hybrid > Linear share = 0 gives that curve unchanged.
+ * Works with every tone curve of ABL_DTM_All.fx (pick under "Tone curve"); Hybrid > "Hybrid: linear + curve" off gives that curve unchanged.
  * Measurement, ABL profile, smoothing, window estimation, colour application and debug as ABL_DTM_All.fx.
  * Debug curve plot shows the hybrid curve for the current frame peak.
  */
@@ -79,7 +79,7 @@ uniform float SceneCutThreshold < ui_category = "Experimental"; ui_label = "Scen
 uniform float CurveLikeOverride < ui_category = "Curve"; ui_label = "curve_like manual override (0 = automatic)"; ui_tooltip = "For testing: forces curve_like to this many nits, for testing the curve at a fixed scene brightness."; ui_type = "drag"; ui_min = 0.0; ui_max = 4000.0; > = 0.0;
 
 // ---------------- Hybrid (linear + curve) ----------------
-uniform float HybridAmount < ui_category = "Hybrid"; ui_label = "Linear share (0 = pure curve, 1 = full hybrid)"; ui_tooltip = "How much of the lift is allowed to be a plain linear gain. The linear gain is limited by the brightest area of the frame, so nothing needs compressing until the peak is reached. 0 gives the same result as the normal ColorControl curve."; ui_type = "slider"; ui_min = 0.0; ui_max = 1.0; > = 1.0;
+uniform bool HybridOn < ui_category = "Hybrid"; ui_label = "Hybrid: linear + curve"; ui_tooltip = "On: the lift is a plain linear gain as far as the frame's brightest area allows, and the curve only handles the rest. Off: the plain curve (same as the normal ColorControl curve)."; > = true;
 uniform float PeakMargin < ui_category = "Hybrid"; ui_label = "Peak margin (x)"; ui_tooltip = "The linear gain lifts the frame's brightest pixel (any channel) up to display peak / this value. 1 = lift the brightest pixel all the way to the peak (maximum linear, hard shoulder), 2 = only half way (default, gentle shoulder), larger = more of the lift is done by the curve."; ui_type = "slider"; ui_min = 1.0; ui_max = 4.0; > = 2.0;
 uniform float HybridKnee < ui_category = "Hybrid"; ui_label = "Shoulder start (fraction of the linear range)"; ui_tooltip = "Where the highlight shoulder starts, relative to the level the curve would reach the peak at. The shoulder maps the display peak input exactly to the display peak output. Lower = softer, earlier roll-off."; ui_type = "slider"; ui_min = 0.5; ui_max = 0.98; > = 0.85;
 uniform float TauPeakRelease < ui_category = "Hybrid"; ui_label = "Peak release time (s)"; ui_tooltip = "The measured frame peak rises instantly (so highlights never clip) and falls with this time constant, which stops the linear/curve split from pumping when a bright object leaves the screen. 0 = instant."; ui_type = "slider"; ui_min = 0.0; ui_max = 8.0; > = 0.7;
@@ -413,7 +413,7 @@ float3 ToneCurve(float3 x, float curveLike, float pk)
     float g = D / c;                          // 1 (no limiting) .. ~4 (full bright frame)
     if (g <= 1.0001) return x;                // identity
     float gl = clamp(D / (max(pk, 1.0) * PeakMargin), 1.0, g);
-    gl = lerp(1.0, gl, HybridAmount);
+    gl = HybridOn ? gl : 1.0;
     float3 f = HybridCore(x, g, gl, D);
     f = x + (f - x) * x / max(x + BlackProtect, 1e-6);   // black protection
     if (Contrast != 1.0)
