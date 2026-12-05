@@ -166,6 +166,7 @@ namespace AblOverlay
             var res = new VideoResult(); var N = res.Notes;
             if (fr.Count < 100) { res.Error = "Too few video frames (" + fr.Count + ")."; return res; }
             fr = fr.OrderBy(f => f.T).ToList();
+            { int satN = fr.Count(f => f.G >= 4000 || f.R >= 4000); if (satN > 0.2 * fr.Count) { res.Error = "The camera image was saturated in " + (100 * satN / fr.Count) + " % of the frames (exposure " + (Median(fr.Select(f => f.Exp / 1e6).ToList())).ToString("0.#") + " ms is too long). The exposure is set from a small bright window at the start of the run: keep the room dark, aim at the centre of the screen, and run again."; return res; } }
             double frameDt = Median(Enumerable.Range(1, fr.Count - 1).Select(i => fr[i].T - fr[i - 1].T).ToList());
             int sync1 = sc.FindIndex(s => s.Kind == "sync"), sync2 = sc.FindLastIndex(s => s.Kind == "sync") - 12;
             if (sync1 < 0 || sync2 <= sync1) { res.Error = "Script has no sync bursts."; return res; }
