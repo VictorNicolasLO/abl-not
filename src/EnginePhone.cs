@@ -181,6 +181,7 @@ namespace AblOverlay
             sb.Append("],\"verify\":").Append(PatVerify ? "true" : "false");
             sb.Append(",\"mode\":\"").Append(planner != null ? "adaptive" : "list").Append("\",\"shown\":").Append(patShownSeq);
             sb.Append(",\"color\":\"").Append(PatColorNames[Math.Max(0, Math.Min(3, PatColor))]).Append("\"");
+            sb.Append(",\"video\":").Append(VidState);
             sb.Append(",\"files\":").Append(PhoneFiles).Append('}');
             return sb.ToString();
         }
@@ -231,10 +232,36 @@ namespace AblOverlay
                 else if (cmd == "black") patCmd = 6;
                 else if (cmd == "show" && q.TryGetValue("pct", out string sp) && double.TryParse(sp, NumberStyles.Float, CultureInfo.InvariantCulture, out double spv) && spv >= 0.1 && spv <= 100)
                 { PatShowPct = Math.Round(spv, 2); patShownSeqWanted = Interlocked.Increment(ref patReqSeq); patCmd = 7; }
+                else if (cmd == "play") { if (VidScript == null) VidScript = VideoScript.Build(Math.Max(400, Math.Min(2000, PatMaxNits))); patCmd = 8; Thread.Sleep(80); body = "{\"ok\":true,\"startNs\":" + VidStartNs() + ",\"totalSec\":" + VideoScript.Total(VidScript).ToString("0.###", CultureInfo.InvariantCulture) + "}"; code = 200; }
+                else if (cmd == "stopvideo") patCmd = 9;
                 else if (cmd == "finish" && planner != null) { planner.Finish(); WriteAdaptive(); }
                 else if (cmd == "goto" && q.TryGetValue("i", out string si) && int.TryParse(si, out int gi)) patCmd = 100 + Math.Max(0, Math.Min(patWins.Count - 1, gi));
                 else { body = "{\"ok\":false,\"error\":\"bad command\"}"; code = 400; }
-                if (code != 400) { Thread.Sleep(30); body = StateJson(); if (cmd == "show") body = body.TrimEnd('}') + ",\"seq\":" + patShownSeqWanted + "}"; code = 200; }
+                if (code != 400 && cmd != "play") { Thread.Sleep(30); body = StateJson(); if (cmd == "show") body = body.TrimEnd('}') + ",\"seq\":" + patShownSeqWanted + "}"; code = 200; }
+            }
+            else if (path == "/script")
+            {
+                VidScript = VideoScript.Build(Math.Max(400, Math.Min(2000, PatMaxNits)));
+                body = VideoScript.ToJson(VidScript); code = 200;
+                try { File.WriteAllText(Path.Combine(CaptureDir, "script.json"), body); } catch { }
+            }
+            else if (path == "/clock") { body = "{\"ok\":true,\"pc\":" + PcClockNs() + "}"; code = 200; }
+            else if (path == "/stream" && method == "POST")
+            {
+                long left = Math.Min(len, 64L * 1024 * 1024); var ms = new MemoryStream(); var buf = new byte[65536];
+                while (left > 0) { int n = ns.Read(buf, 0, (int)Math.Min(buf.Length, left)); if (n <= 0) break; ms.Write(buf, 0, n); left -= n; }
+                VideoResult vr;
+                try
+                {
+                    string csv = Encoding.ASCII.GetString(ms.ToArray()); File.WriteAllText(Path.Combine(CaptureDir, "stream.csv"), csv);
+                    double d = hdr.TryGetValue("X-PcMinusPhoneNs", out string xd) && double.TryParse(xd, NumberStyles.Float, CultureInfo.InvariantCulture, out double dv) ? dv : 0;
+                    var vsc = VidScript; if (vsc == null) { vr = new VideoResult { Error = "No script was played." }; }
+                    else vr = VideoAnalyzer.Analyze(vsc, VideoIO.ParseCsv(csv), (d - VidStartNs()) / 1e9);
+                }
+                catch (Exception e) { vr = new VideoResult { Error = "Analysis failed: " + e.Message }; }
+                try { File.WriteAllText(Path.Combine(CaptureDir, "video.json"), VideoIO.ToJson(vr)); } catch { }
+                Log.Write("Video run: " + (vr.Error.Length > 0 ? vr.Error : "analysed, " + vr.Profile.Points.Count + " points"));
+                body = "{\"ok\":" + (vr.Error.Length == 0 ? "true" : "false") + ",\"error\":\"" + vr.Error.Replace("\"", "'") + "\",\"notes\":" + System.Text.Json.JsonSerializer.Serialize(vr.Notes) + "}"; code = 200;
             }
             else if (path == "/next")
             {

@@ -25,6 +25,11 @@ namespace AblOverlay
         public static double PatShowPct; static int patReqSeq; static volatile int patShownSeq;   // ad-hoc window size asked by the phone (adaptive calibration)
         static volatile bool patQuit; static volatile int patCmd; // 1 next, 2 prev, 3 auto toggle, 4 black toggle, 5 restart
         static Thread patThread;
+        // video calibration: the PC plays a timed script (VideoScript) while the phone films the screen
+        public static volatile List<VideoStep> VidScript; public static volatile int VidState;   // 0 idle, 1 counting down / playing, 2 finished
+        public static long VidStartTicks; public static float PatMaxNits = 1000;
+        public static long PcClockNs() { return (long)(Stopwatch.GetTimestamp() * (1e9 / Stopwatch.Frequency)); }
+        public static long VidStartNs() { return (long)(VidStartTicks * (1e9 / Stopwatch.Frequency)); }
 
         [DllImport("kernel32.dll")] static extern bool Beep(uint freq, uint ms);
         [DllImport("user32.dll")] static extern int ShowCursor(bool show);
@@ -131,7 +136,7 @@ float4 main(float4 pos : SV_Position) : SV_Target
 
                 IntPtr adapter, out6; string dname; RECT rc; bool hdr; float maxNits;
                 if (!FindOutput(cfg.Display, out adapter, out out6, out dname, out rc, out hdr, out maxNits)) throw new Exception("Display not found: " + (string.IsNullOrEmpty(cfg.Display) ? "(primary)" : cfg.Display));
-                rel.Add(adapter); rel.Add(out6);
+                rel.Add(adapter); rel.Add(out6); PatMaxNits = maxNits;
                 if (!hdr) throw new Exception("HDR is OFF on " + dname + " (turn it on in Windows display settings)");
                 int W = rc.R - rc.L, H = rc.B - rc.T;
 
@@ -206,6 +211,8 @@ float4 main(float4 pos : SV_Position) : SV_Target
                     else if (cmd == 5) { setIdx(0); auto = false; }
                     else if (cmd == 6) { black = true; auto = false; }
                     else if (cmd == 7) { adhoc = Math.Max(0.1, Math.Min(100, PatShowPct)); black = false; auto = false; capBeeped = false; phaseStart = now; patShownSeq = patReqSeq; }
+                    else if (cmd == 8) { VidScript = VideoScript.Build(Math.Max(400, Math.Min(2000, PatMaxNits))); VidStartTicks = Stopwatch.GetTimestamp() + 3 * Stopwatch.Frequency; VidState = 1; auto = false; black = true; Log.Write("Video script starts in 3 s (" + VideoScript.Total(VidScript).ToString("0") + " s long)"); }
+                    else if (cmd == 9) { VidState = 0; }
                     else if (cmd >= 100) { setIdx(cmd - 100); auto = false; }
                     else if (cmd == 3)
                     {
@@ -226,14 +233,26 @@ float4 main(float4 pos : SV_Position) : SV_Target
                             }
                         }
                     }
-                    double curPct = adhoc > 0 ? adhoc : wins[idx];
-                    PatAuto = auto; PatIndex = black ? -1 : (adhoc > 0 ? 1000 : idx); PatWindowPct = curPct;
+                    double curPct = adhoc > 0 ? adhoc : wins[idx]; double lvlNow = lvls[idx]; int colNow = PatColor; bool hideMarks = false;
+                    if (VidState == 1 && VidScript != null)
+                    {   // script playback: the step for this instant decides everything
+                        var vscr = VidScript; double te = (Stopwatch.GetTimestamp() - VidStartTicks) / (double)Stopwatch.Frequency; hideMarks = true;
+                        if (te >= VideoScript.Total(vscr)) { VidState = 2; black = true; Log.Write("Video script finished"); }
+                        else if (te < 0) black = true;
+                        else
+                        {
+                            int lo = 0, hi = vscr.Count - 1; while (lo < hi) { int mid = (lo + hi + 1) / 2; if (vscr[mid].T <= te) lo = mid; else hi = mid - 1; }
+                            var st = vscr[lo]; black = st.Nits <= 0; curPct = Math.Max(0.1, st.Pct); lvlNow = st.Nits; colNow = st.Color; adhoc = 0; PatIndex = lo;
+                        }
+                    }
+                    else if (VidState == 2) black = true;
+                    PatAuto = auto; if (!hideMarks) PatIndex = black ? -1 : (adhoc > 0 ? 1000 : idx); PatWindowPct = curPct;
 
                     double f = curPct / 100.0, s = Math.Sqrt(f);
                     float rw = (float)Math.Round(W * s), rh = (float)Math.Round(H * s);
                     float x0 = (float)Math.Floor((W - rw) / 2), y0 = (float)Math.Floor((H - rh) / 2);
                     cb[0] = black ? 0 : x0; cb[1] = black ? 0 : y0; cb[2] = black ? 0 : x0 + rw; cb[3] = black ? 0 : y0 + rh;
-                    PatLevelNits = lvls[idx]; cb[4] = (float)(lvls[idx] / 80.0); cb[5] = mk; cb[6] = black ? 15 : ((adhoc > 0 ? patShownSeq : idx) & 15); cb[7] = PatColor;
+                    PatLevelNits = lvlNow; cb[4] = (float)(lvlNow / 80.0); cb[5] = hideMarks ? 0 : mk; cb[6] = black ? 15 : ((adhoc > 0 ? patShownSeq : idx) & 15); cb[7] = colNow;
                     cb[8] = H; cb[9] = msz; cb[10] = mgap; cb[11] = mx0;
                     ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, uint, void*, void*, uint, uint, void>)Com.S(ctx, 48))(ctx, cbuf, 0, null, cb, 0, 0);
                     IntPtr r = rtv;

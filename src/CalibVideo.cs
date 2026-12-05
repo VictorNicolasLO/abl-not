@@ -292,6 +292,60 @@ namespace AblOverlay
         }
     }
 
+    public static class VideoIO
+    {
+        public static List<VideoFrame> ParseCsv(string text)
+        {
+            var l = new List<VideoFrame>();
+            foreach (var line in text.Split('\n'))
+            {
+                var p = line.Trim().Split(',');
+                if (p.Length < 6) continue;
+                var v = new double[7]; bool ok = true;
+                for (int i = 0; i < 7 && i < p.Length; i++) if (!double.TryParse(p[i], NumberStyles.Float, CultureInfo.InvariantCulture, out v[i])) { ok = false; break; }
+                if (!ok) continue;
+                l.Add(new VideoFrame { T = v[0] / 1e9, Exp = v[1] / 1e9, Iso = v[2] > 0 ? v[2] : 100, R = v[3], G = v[4], B = v[5], Sat = v[6] });
+            }
+            return l;
+        }
+
+        public static string ToJson(VideoResult r)
+        {
+            var d = new Dictionary<string, object>
+            {
+                ["error"] = r.Error, ["notes"] = r.Notes, ["tauAttack"] = double.IsNaN(r.TauAttack) ? (object)null : r.TauAttack, ["tauRelease"] = double.IsNaN(r.TauRelease) ? (object)null : r.TauRelease,
+                ["windows"] = r.Profile.Points.Select(p => p.Pct).ToArray(), ["nits"] = r.Profile.Points.Select(p => Math.Round(p.Nits, 1)).ToArray(),
+                ["weights"] = r.Channels.Error.Length == 0 ? r.Channels.Weights : null
+            };
+            return System.Text.Json.JsonSerializer.Serialize(d, new System.Text.Json.JsonSerializerOptions { WriteIndented = true });
+        }
+
+        public static bool IsVideoFolder(string dir) { try { return System.IO.File.Exists(System.IO.Path.Combine(dir, "video.json")); } catch { return false; } }
+
+        // result of a video run as the calibration window shows it; Weights is null when the colour sweeps did not give any
+        public static CalibResult Load(string dir, out double[] weights, out double tauAtt, out double tauRel)
+        {
+            var res = new CalibResult(); weights = null; tauAtt = tauRel = double.NaN;
+            try
+            {
+                using (var doc = System.Text.Json.JsonDocument.Parse(System.IO.File.ReadAllText(System.IO.Path.Combine(dir, "video.json"))))
+                {
+                    var r = doc.RootElement;
+                    if (r.TryGetProperty("error", out var e) && e.GetString().Length > 0) { res.Error = e.GetString(); return res; }
+                    var w = r.GetProperty("windows").EnumerateArray().Select(x => x.GetDouble()).ToArray(); var n = r.GetProperty("nits").EnumerateArray().Select(x => x.GetDouble()).ToArray();
+                    for (int i = 0; i < w.Length && i < n.Length; i++) res.Points.Add(new CalibPoint { Pct = w[i], Nits = n[i], Measured = n[i], Rel = n[i] / n[0] });
+                    res.Windows = w;
+                    foreach (var x in r.GetProperty("notes").EnumerateArray()) res.Notes.Add(x.GetString());
+                    if (r.TryGetProperty("weights", out var wt) && wt.ValueKind == System.Text.Json.JsonValueKind.Array) weights = wt.EnumerateArray().Select(x => x.GetDouble()).ToArray();
+                    if (r.TryGetProperty("tauAttack", out var ta) && ta.ValueKind == System.Text.Json.JsonValueKind.Number) tauAtt = ta.GetDouble();
+                    if (r.TryGetProperty("tauRelease", out var tr) && tr.ValueKind == System.Text.Json.JsonValueKind.Number) tauRel = tr.GetDouble();
+                }
+            }
+            catch (Exception ex) { res.Error = "video.json: " + ex.Message; }
+            return res;
+        }
+    }
+
     // Synthetic panel + camera + clock, for the self test
     public static class VideoSynth
     {

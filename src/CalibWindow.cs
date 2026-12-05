@@ -232,6 +232,12 @@ namespace AblOverlay
                 new Thread(() => { var r = Calib.Verify(vdir, Profile.MaxPoints); pending = r; Win.PostMessageW(Handle, WM_DONE, IntPtr.Zero, IntPtr.Zero); }) { IsBackground = true }.Start();
                 return;
             }
+            if (VideoIO.IsVideoFolder(folders[fi]))
+            {   // a video run is already analysed by the PC when the phone uploads it; no anchor needed
+                string vd = folders[fi];
+                new Thread(() => { var r = VideoIO.Load(vd, out double[] vw, out double ta, out double tr); videoW = vw; videoTa = ta; videoTr = tr; pending = r; Win.PostMessageW(Handle, WM_DONE, IntPtr.Zero, IntPtr.Zero); }) { IsBackground = true }.Start();
+                return;
+            }
             if (!double.TryParse(Txt(edAnchor).Trim().Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out double an) || an < 20 || an > 10000) { SetNotes("Enter the known peak (nits) of the chosen window, e.g. 976."); return; }
             int ai = (int)Win.SendMessageW(cbAnchor, 0x147, IntPtr.Zero, IntPtr.Zero); if (ai < 0) ai = 0;
             string dir = folders[fi]; double apct = Calib.Windows[ai];
@@ -244,6 +250,8 @@ namespace AblOverlay
             var w = Calib.ParseWeights(c.ChannelWeights);
             return string.Format(CultureInfo.InvariantCulture, "weights R {0:0.000}  G {1:0.000}  B {2:0.000}", w[0], w[1], w[2]);
         }
+
+        static double[] videoW; static double videoTa = double.NaN, videoTr = double.NaN;
 
         static void FitChannels()
         {
@@ -280,6 +288,8 @@ namespace AblOverlay
             var r = pending; if (r == null) return;
             if (r.Error.Length > 0) { SetNotes("Could not analyze: " + r.Error); return; }
             lastVerify = r.Verify; lastWinList = r.Windows != null;
+            if (videoW != null) { cfg.ChannelWeights = string.Format(CultureInfo.InvariantCulture, "{0:0.0000},{1:0.0000},{2:0.0000}", videoW[0], videoW[1], videoW[2]); Gui.MarkDirty(); r.Notes.Add("Channel weights from the video run were saved (tick 'Use channel weights' to apply them)."); videoW = null; }
+            if (!double.IsNaN(videoTa) || !double.IsNaN(videoTr)) { r.Notes.Add("Measured ABL time constants: attack " + videoTa.ToString("0.00") + " s, release " + videoTr.ToString("0.00") + " s (useful as a guide for the follower speed)."); videoTa = videoTr = double.NaN; }
             if (r.Windows != null && !Profile.Same(r.Windows, Calib.Windows))
             {   // the refined profile has more points: rebuild the window with the new list
                 var nv = new double[r.Points.Count]; var nm = new double[r.Points.Count];
