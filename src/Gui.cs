@@ -78,6 +78,7 @@ namespace AblOverlay
         public static int Run(Config cfg, bool startMinimized)
         {
             Cfg = cfg;
+            if (cfg.AutoCheckUpdates) new System.Threading.Thread(() => { System.Threading.Thread.Sleep(4000); UpdateFlow(false); }) { IsBackground = true }.Start();
             var icc = new INITCC { Size = 8, ICC = 0x4 /*BAR*/ | 0x20 /*STANDARD*/ | 0x2 /*LISTVIEW*/ };
             Win.InitCommonControlsEx(ref icc);
             uint dpi = 96; try { dpi = Win.GetDpiForSystem(); } catch { }

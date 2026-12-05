@@ -11,12 +11,13 @@ namespace AblOverlay
         static int Main(string[] args)
         {
             // developer helper: --dump <out.hlsl> [--shader X.fx]  -> writes the transpiled HLSL (no GUI)
-            string shader = null, dump = null; bool minimized = false;
+            string shader = null, dump = null; bool minimized = false; int waitPid = 0;
             for (int i = 0; i < args.Length; i++)
             {
                 if (args[i] == "--shader" && i + 1 < args.Length) shader = args[i + 1];
                 else if (args[i] == "--dump" && i + 1 < args.Length) dump = args[i + 1];
                 else if (args[i] == "--minimized") minimized = true;
+                else if (args[i] == "--after-update" && i + 1 < args.Length) int.TryParse(args[i + 1], out waitPid);
             }
             if (dump != null)
             {
@@ -32,11 +33,13 @@ namespace AblOverlay
             {   // leave a trace when a background thread dies (a stack overflow cannot be caught, but anything else can)
                 try { File.AppendAllText(Path.Combine(Path.GetDirectoryName(Paths.ConfigPath) ?? Paths.Base, "crash.log"), DateTime.Now.ToString("s") + "\n" + ev.ExceptionObject + "\n\n"); } catch { }
             };
+            if (waitPid > 0) { try { System.Diagnostics.Process.GetProcessById(waitPid).WaitForExit(15000); } catch { } }   // restart after an update: let the old instance finish
             Native.SetProcessDpiAwarenessContext(new IntPtr(-4));
             bool created;
             using (var mtx = new Mutex(true, "ablnot_SingleInstance_7c1f", out created))
             {
                 if (!created) { Gui.ActivateExisting(); return 0; }
+                Updater.CleanOld();
                 var cfg = Config.Load();
                 if (shader != null) cfg.Shader = shader;
                 try { return Gui.Run(cfg, minimized); }

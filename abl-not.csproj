@@ -16,6 +16,9 @@
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
     <GenerateDocumentationFile>false</GenerateDocumentationFile>
   </PropertyGroup>
+  <PropertyGroup Condition="'$(SmallBuild)'=='true'">
+    <DefineConstants>$(DefineConstants);SMALL_BUILD</DefineConstants>
+  </PropertyGroup>
   <ItemGroup>
     <EmbeddedResource Include="assets/app.ico" LogicalName="app.ico" />
   </ItemGroup>

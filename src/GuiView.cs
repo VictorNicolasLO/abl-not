@@ -258,7 +258,7 @@ namespace AblOverlay
 
             // footer
             Link("options", "Options ▾", L, fy); Link("lutdbg", "LUT live view", L + 92, fy); Link("folder", "Open folder", L + 208, fy);
-            Text("v0.2 beta", L + Wd - 200, fy, 200, 22, 12, cMuted, false, 2);
+            Text(Updater.Status != "" ? Updater.Status : Updater.Available != null ? "Update available: " + Updater.Available.Tag : "v" + Updater.Current, L + Wd - 260, fy, 260, 22, 12, Updater.Available != null && Updater.Status == "" ? cAccent : cMuted, false, 2);
         }
         static IntPtr gDc;
         static void DrawCurve(float x, float y, float w, float h)
@@ -376,16 +376,55 @@ namespace AblOverlay
                         Win.AppendMenuW(menu, 0x800, UIntPtr.Zero, null);
                         Win.AppendMenuW(menu, (uint)(Engine.DebugOn ? 8 : 0), (UIntPtr)(opts.Count + 1), "Debug bars");
                         Win.AppendMenuW(menu, (uint)(Cfg.Experimental ? 8 : 0), (UIntPtr)(opts.Count + 2), "Experimental features (colour calibration, channel weights)");
+                        Win.AppendMenuW(menu, 0x800, UIntPtr.Zero, null);
+                        Win.AppendMenuW(menu, (uint)(Cfg.Channel == 0 ? 8 : 0), (UIntPtr)(opts.Count + 3), "Update channel: stable releases");
+                        Win.AppendMenuW(menu, (uint)(Cfg.Channel == 1 ? 8 : 0), (UIntPtr)(opts.Count + 4), "Update channel: beta (pre-releases too)");
+                        Win.AppendMenuW(menu, (uint)(Cfg.AutoCheckUpdates ? 8 : 0), (UIntPtr)(opts.Count + 5), "Check for updates at start");
+                        Win.AppendMenuW(menu, 0, (UIntPtr)(opts.Count + 6), Updater.Available != null ? "Update to " + Updater.Available.Tag + "…" : "Check for updates…");
                         var hh = hits.Find(t => t.Id == id); var pt = new POINT { X = (int)(hh.X * Sc), Y = (int)(hh.Y * Sc) }; ClientToScreen(h, ref pt);
                         Win.SetForegroundWindow(h);
                         int cmd = Win.TrackPopupMenu(menu, 0x100 | 0x20 /*bottom align*/, pt.X, pt.Y, 0, h, IntPtr.Zero); Win.DestroyMenu(menu);
                         if (cmd >= 1 && cmd <= opts.Count) { var o = opts[cmd - 1]; o.Set(!o.Get()); dirty = true; if (o.Restart) RestartIfRunning(); }
                         else if (cmd == opts.Count + 1) ToggleDebug();
                         else if (cmd == opts.Count + 2) { Cfg.Experimental = !Cfg.Experimental; dirty = true; CalibWindow.ExperimentalChanged(); Gui.ChannelWeightsChanged(); }
+                        else if (cmd == opts.Count + 3 || cmd == opts.Count + 4) { Cfg.UpdateChannel = cmd - opts.Count - 3; Updater.Available = null; dirty = true; UpdateFlow(false); }
+                        else if (cmd == opts.Count + 5) { Cfg.AutoCheckUpdates = !Cfg.AutoCheckUpdates; dirty = true; }
+                        else if (cmd == opts.Count + 6) UpdateFlow(true);
                         break;
                     }
             }
             InvalidateRect(h, IntPtr.Zero, false);
         }
-    }
+    
+        public static void Repaint() { try { if (hMain != IntPtr.Zero) InvalidateRect(hMain, IntPtr.Zero, false); } catch { } }
+        public static void ExitApp() { Win.PostMessageW(hMain, WM_COMMAND, (IntPtr)M_EXIT, IntPtr.Zero); }
+
+        // silent = only check (startup); otherwise ask and install. Runs on a worker thread so the window stays responsive.
+        public static void UpdateFlow(bool interactive)
+        {
+            if (Updater.Busy) return;
+            Updater.Busy = true;
+            new System.Threading.Thread(() =>
+            {
+                try
+                {
+                    Updater.Status = "Checking for updates…"; Repaint();
+                    var r = Updater.Check(Cfg.Channel, out string err); Updater.Status = ""; Repaint();
+                    if (err != null) { if (interactive) Win.MessageBoxW(hMain, "Could not check for updates:\n" + err, "abl-not", 0x10); return; }
+                    if (r == null) { if (interactive) Win.MessageBoxW(hMain, "You are up to date (v" + Updater.Current + ", " + (Cfg.Channel == 0 ? "stable" : "beta") + " channel).", "abl-not", 0x40); return; }
+                    if (!interactive) return;   // startup check: the footer shows 'Update available'
+                    string notes = (r.Notes ?? "").Trim(); if (notes.Length > 600) notes = notes.Substring(0, 600) + "…";
+                    int yes = Win.MessageBoxW(hMain, "Version " + r.Version + (r.Pre ? " (beta)" : "") + " is available (you have " + Updater.Current + ").\n\n" + notes + "\n\nInstall it now? Your settings, photos and presets are kept.", "abl-not update", 0x24);
+                    if (yes != 6) return;
+                    try { Updater.Install(r); }
+                    catch (Exception e) { Updater.Status = ""; Repaint(); Log.Write("Update failed: " + e); Win.MessageBoxW(hMain, "The update failed, nothing was changed:\n" + e.Message + (Paths.Base.Contains("Program Files") ? "\n\nThe app is in a protected folder: move it somewhere you can write (e.g. Documents) or run it as administrator." : ""), "abl-not", 0x10); return; }
+                    Updater.Available = null; Updater.Status = ""; Repaint();
+                    if (Win.MessageBoxW(hMain, "Updated to " + r.Version + ". Restart abl-not now?", "abl-not", 0x24) == 6) Updater.Restart();
+                    else Updater.Status = "Restart to finish the update";
+                    Repaint();
+                }
+                finally { Updater.Busy = false; }
+            }) { IsBackground = true }.Start();
+        }
+}
 }
