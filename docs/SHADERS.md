@@ -53,3 +53,7 @@ Attack, release and the hybrid peak release now work like one slider following a
 ## Anti-flicker (Hybrid shaders and LUT mode, off by default)
 
 Normal operation uses your attack/release times (set them to 0 for fully immediate). With **Anti-flicker** on, the allowed peak is watched for big up/down steps (at least *Minimum swing* stops each). When *Steps needed* of them happen within about *Detection window*, the damping switches on: a drop of the allowed peak (scene gets brighter) is still followed at the normal attack, but the rise back up (and the hybrid peak release) goes at the constant speed *Damped release time*, never faster than the normal release. It switches off after about one window without steps. Needs the linear follower.
+
+## Debug bars: frame statistics (shader overlay)
+
+The number row of the debug bars now also shows, to the right of the window / curve_like / mean numbers: **green** = input fps (frames the game produced, as seen by the desktop capture), **cyan** = output fps (frames the overlay presented), **red** = processing delay in ms (from the captured frame to the end of Present). They update once per second.

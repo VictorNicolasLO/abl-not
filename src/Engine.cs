@@ -328,7 +328,7 @@ namespace AblOverlay
                 var sw = Stopwatch.StartNew(); double last = 0, minFrame = cfg.MaxFps > 0 ? 1000.0 / cfg.MaxFps : 0;
                 byte* info = stackalloc byte[64];
                 IntPtr* none = stackalloc IntPtr[1]; none[0] = IntPtr.Zero;   // allocated once: stackalloc inside the frame loop is never freed and overflows the stack after minutes
-                double wSum = 0, wMax = 0, sSum = 0, sMax = 0, subStart = 0, aSum = 0, aMax = 0, pSum = 0, pMax = 0, gapMax = 0, lastPresent = 0; int coalesced = 0, timeouts = 0, nAcq = 0; long frames = 0; double dtAcc = 0; int measureCount = 0; int everyN = Math.Max(1, cfg.MeasureEveryNFrames); double fpsT = 0; int fpsN = 0;
+                double wSum = 0, wMax = 0, sSum = 0, sMax = 0, subStart = 0, aSum = 0, aMax = 0, pSum = 0, pMax = 0, gapMax = 0, lastPresent = 0; int coalesced = 0, timeouts = 0, nAcq = 0; long inAcc = 0; double tAcqEnd = 0, dSum = 0; int dN = 0; int iFi = idx.TryGetValue("StatFpsIn", out int q1) ? q1 : -1, iFo = idx.TryGetValue("StatFpsOut", out int q2) ? q2 : -1, iDl = idx.TryGetValue("StatDelay", out int q3) ? q3 : -1; long frames = 0; double dtAcc = 0; int measureCount = 0; int everyN = Math.Max(1, cfg.MeasureEveryNFrames); double fpsT = 0; int fpsN = 0;
                 string result = "stop";
                 while (!Quit)
                 {
@@ -342,7 +342,7 @@ namespace AblOverlay
                     if (hr2 == unchecked((int)0x887A0027)) { timeouts++; continue; }                  // timeout: no new frame
                     if (hr2 == unchecked((int)0x887A0026)) { Log.Write("Desktop duplication lost (display mode change?). Restarting..."); result = "restart"; break; }
                     if (hr2 < 0) { Log.Write("AcquireNextFrame 0x" + hr2.ToString("X8")); Thread.Sleep(100); continue; }
-                    uint accumulated = *(uint*)(info + 16); if (accumulated > 0) { aSum += ta; if (ta > aMax) aMax = ta; nAcq++; if (accumulated > 1) coalesced += (int)accumulated - 1; }
+                    uint accumulated = *(uint*)(info + 16); tAcqEnd = sw.Elapsed.TotalMilliseconds; inAcc += accumulated; if (accumulated > 0) { aSum += ta; if (ta > aMax) aMax = ta; nAcq++; if (accumulated > 1) coalesced += (int)accumulated - 1; }
                     if (accumulated > 0 && Com.QI(res, IID_Tex2D, out IntPtr frameTex) >= 0)
                     {
                         ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, IntPtr, void>)Com.S(ctx, 47))(ctx, capTex, frameTex); // CopyResource
@@ -381,11 +381,13 @@ namespace AblOverlay
 
                     double tp0 = sw.Elapsed.TotalMilliseconds; sSum += tp0 - subStart; if (tp0 - subStart > sMax) sMax = tp0 - subStart; int ph = ((delegate* unmanaged[Stdcall]<IntPtr, uint, uint, int>)Com.S(sc1, 8))(sc1, cfg.VSync ? 1u : 0u, (!cfg.VSync && allowTearing) ? 0x200u : 0u); double tp = sw.Elapsed.TotalMilliseconds - tp0; pSum += tp; if (tp > pMax) pMax = tp; if (lastPresent > 0 && tp0 - lastPresent > gapMax) gapMax = tp0 - lastPresent; lastPresent = tp0;
                     if (ph < 0 && ph != 0x087A0001) { Log.Write("Present 0x" + ph.ToString("X8")); Thread.Sleep(50); }
-                    frames++; fpsN++;
+                    frames++; fpsN++; dSum += sw.Elapsed.TotalMilliseconds - tAcqEnd; dN++;
                     if (now - fpsT > 1000)
                     {
                         double sec = (now - fpsT) / 1000.0;
                         Perf = (fpsN / sec).ToString("0") + " fps | GPU submit " + (fpsN > 0 ? sSum / fpsN : 0).ToString("0.0") + " ms (max " + sMax.ToString("0.0") + ") | present " + (fpsN > 0 ? pSum / fpsN : 0).ToString("0.0") + " ms | longest gap " + gapMax.ToString("0") + " ms | missed " + coalesced;
+                        if (iFi >= 0) vals[iFi] = (float)(inAcc / sec); if (iFo >= 0) vals[iFo] = (float)(fpsN / sec); if (iDl >= 0) vals[iDl] = dN > 0 ? (float)(dSum / dN) : 0f;
+                        inAcc = 0; dSum = 0; dN = 0;
                         fpsT = now; fpsN = 0; wSum = wMax = sSum = sMax = 0; aSum = aMax = pSum = pMax = gapMax = 0; coalesced = timeouts = nAcq = 0;
                     }
                 }

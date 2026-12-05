@@ -80,6 +80,9 @@ uniform float TauUp   < ui_category = "Temporal"; ui_label = "Attack time, scene
 uniform float TauDown < ui_category = "Temporal"; ui_label = "Release time, scene gets darker (s)";  ui_type = "slider"; ui_min = 0.0;  ui_max = 8.0; > = 0.0;
 
 uniform bool Debug < ui_label = "Debug bars"; > = true;
+uniform float StatFpsIn;     // overlay statistics, written by the app (hidden in the parameter list)
+uniform float StatFpsOut;
+uniform float StatDelay;
 
 // ---------------- Textures ----------------
 texture2D texDown { Width = 64; Height = 64; Format = RGBA16F; MipLevels = 7; };
@@ -434,13 +437,16 @@ float4 PS_Apply(float4 vpos : SV_Position, float2 uv : TEXCOORD) : SV_Target
         else
         {   // numbers: [approx window size %]  [curve_like nits]  [mean nits]
             bar = float3(20, 20, 20);
-            if (vpos.x < 230.0)
+            if (vpos.x < 480.0)
             {
                 int    wp  = int(WindowFromPeak(curveLike) * 100.0 + 0.5);   // approx window the profile maps curve_like to
                 float2 p   = float2(vpos.x, vpos.y - 52.0);
                 if (NumberMask(wp,               true,  p - float2(0.0,   0.0), 3) > 0.5) bar = float3(230, 200, 0);   // yellow: approx window size %
                 if (NumberMask(int(curveLike + 0.5), false, p - float2(80.0,  0.0), 3) > 0.5) bar = float3(250, 130, 0);   // orange: curve_like nits
                 if (NumberMask(int(avg + 0.5),       false, p - float2(150.0, 0.0), 3) > 0.5) bar = float3(110, 110, 255); // blue: mean nits
+                if (NumberMask(int(StatFpsIn + 0.5),  false, p - float2(240.0, 0.0), 3) > 0.5) bar = float3(90, 230, 90);    // green: input fps (frames the game produced)
+                if (NumberMask(int(StatFpsOut + 0.5), false, p - float2(320.0, 0.0), 3) > 0.5) bar = float3(0, 210, 210);    // cyan: output fps (frames the overlay showed)
+                if (NumberMask(int(StatDelay + 0.5),  false, p - float2(400.0, 0.0), 3) > 0.5) bar = float3(255, 110, 110);  // red: processing delay in ms (capture to present)
             }
         }
         outEnc = FromNits(bar);

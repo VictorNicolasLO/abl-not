@@ -21,7 +21,7 @@ namespace AblOverlay
         static double Cur(Uni u) { return cfg.Params.TryGetValue(u.Name, out double v) ? v : u.Def; }
         static bool Skip(Uni u)
         {
-            if (u.Name == "Debug" || u.Name == "frametime") return true;
+            if (u.Name == "Debug" || u.Name == "frametime" || u.Name.StartsWith("Stat")) return true;
             if (u.Name.Length >= 2 && u.Name[0] == 'P' && char.IsDigit(u.Name[1])) return true;    // monitor profile lives in the main window
             return false;
         }
@@ -186,7 +186,7 @@ namespace AblOverlay
         {
             foreach (var u in unis)
             {
-                if (u.Name == "Debug" || u.Name == "frametime") continue;
+                if (u.Name == "Debug" || u.Name == "frametime" || u.Name.StartsWith("Stat")) continue;
                 if (u.Name.Length >= 2 && u.Name[0] == 'P' && char.IsDigit(u.Name[1])) continue;   // keep the monitor profile
                 cfg.Params.Remove(u.Name); Engine.SetParam(u.Name, u.Def);
             }
