@@ -465,6 +465,7 @@ namespace AblOverlay
                     case WM_COMMAND: OnCommand(Lo(w), Hi(w), l); return IntPtr.Zero;
                     case WM_TIMER:
                         ticks++; Refresh();
+                        if (ticks % 2 == 0) { try { GameWatch.Tick(Cfg, Environment.TickCount64); } catch (Exception ge) { Log.Write("Game rules: " + ge.Message); } }
                         if (dirty && ticks % 2 == 0) { dirty = false; Cfg.Save(); }
                         return IntPtr.Zero;
                     case WM_SIZE:

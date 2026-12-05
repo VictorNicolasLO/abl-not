@@ -384,6 +384,17 @@ namespace AblOverlay
                         else for (int bi = 0; bi < kb.Count; bi++) Win.AppendMenuW(menu, (uint)(Cfg.Channel == 2 && Cfg.UpdateBranch == kb[bi] ? 8 : 0), (UIntPtr)(opts.Count + 20 + bi), "Update channel: branch \"" + kb[bi] + "\"");
                         Win.AppendMenuW(menu, (uint)(Cfg.AutoCheckUpdates ? 8 : 0), (UIntPtr)(opts.Count + 5), "Check for updates at start");
                         Win.AppendMenuW(menu, 0, (UIntPtr)(opts.Count + 6), Updater.Available != null ? "Update to " + Updater.Available.Tag + "…" : "Check for updates…");
+                        Win.AppendMenuW(menu, 0x800, UIntPtr.Zero, null);
+                        Win.AppendMenuW(menu, (uint)(Cfg.AutoSwitch ? 8 : 0), (UIntPtr)(opts.Count + 40), "Switch settings per game (rules below)");
+                        if (GameWatch.LastExe.Length > 0 && GameWatch.Find(Cfg, GameWatch.LastExe) == null) Win.AppendMenuW(menu, 0, (UIntPtr)(opts.Count + 41), "Add the last program in front: " + GameWatch.LastExe);
+                        for (int gi = 0; gi < Cfg.Games.Count && gi < 20; gi++)
+                        {
+                            var gr = Cfg.Games[gi];
+                            Win.AppendMenuW(menu, 0, (UIntPtr)(opts.Count + 100 + gi), "Rule: " + gr.Exe + "  ->  " + GameWatch.ActionNames[Math.Min(gr.Action, 4)] + "   (click to change, after the last one it is removed)");
+                            if (!string.IsNullOrEmpty(gr.Path)) Win.AppendMenuW(menu, 0, (UIntPtr)(opts.Count + 140 + gi), (ReShadeHelper.IsInstalled(gr.Path) ? "Remove the ReShade files of " : "Install the shader + preset into ReShade of ") + gr.Exe);
+                        }
+                        Win.AppendMenuW(menu, 0x800, UIntPtr.Zero, null);
+                        Win.AppendMenuW(menu, 0, (UIntPtr)(opts.Count + 42), "Copy diagnostics to the clipboard");
                         var hh = hits.Find(t => t.Id == id); var pt = new POINT { X = (int)(hh.X * Sc), Y = (int)(hh.Y * Sc) }; ClientToScreen(h, ref pt);
                         Win.SetForegroundWindow(h);
                         int cmd = Win.TrackPopupMenu(menu, 0x100 | 0x20 /*bottom align*/, pt.X, pt.Y, 0, h, IntPtr.Zero); Win.DestroyMenu(menu);
@@ -392,6 +403,20 @@ namespace AblOverlay
                         else if (cmd == opts.Count + 2) { Cfg.Experimental = !Cfg.Experimental; dirty = true; CalibWindow.ExperimentalChanged(); Gui.ChannelWeightsChanged(); }
                         else if (cmd == opts.Count + 3 || cmd == opts.Count + 4) { Cfg.UpdateChannel = cmd - opts.Count - 3; Updater.Available = null; dirty = true; UpdateFlow(false); }
                         else if (cmd >= opts.Count + 20 && Updater.KnownBranches != null && cmd - opts.Count - 20 < Updater.KnownBranches.Count) { Cfg.UpdateChannel = 2; Cfg.UpdateBranch = Updater.KnownBranches[cmd - opts.Count - 20]; dirty = true; Updater.Available = null; UpdateFlow(true); }
+                        else if (cmd == opts.Count + 40) { Cfg.AutoSwitch = !Cfg.AutoSwitch; dirty = true; }
+                        else if (cmd == opts.Count + 41) { GameWatch.Add(Cfg); dirty = true; }
+                        else if (cmd == opts.Count + 42) { bool ok = Diagnostics.ToClipboard(h, Diagnostics.Collect(Cfg)); Win.MessageBoxW(h, ok ? "Diagnostics copied. Paste them into your bug report. They contain your settings and the last log lines, nothing is sent anywhere." : "Could not copy to the clipboard.", "abl-not", ok ? 0x40u : 0x10u); }
+                        else if (cmd >= opts.Count + 100 && cmd < opts.Count + 140 && cmd - opts.Count - 100 < Cfg.Games.Count) { GameWatch.Cycle(Cfg, Cfg.Games[cmd - opts.Count - 100]); dirty = true; }
+                        else if (cmd >= opts.Count + 140 && cmd < opts.Count + 180 && cmd - opts.Count - 140 < Cfg.Games.Count)
+                        {
+                            var gr2 = Cfg.Games[cmd - opts.Count - 140];
+                            try
+                            {
+                                if (ReShadeHelper.IsInstalled(gr2.Path)) { ReShadeHelper.Uninstall(gr2.Path); Win.MessageBoxW(h, "Removed the abl-not files from the ReShade folder of " + gr2.Exe + ".", "abl-not", 0x40); }
+                                else Win.MessageBoxW(h, ReShadeHelper.Install(Cfg, gr2.Path), "abl-not", 0x40);
+                            }
+                            catch (Exception ex) { Win.MessageBoxW(h, "Could not do it: " + ex.Message + (ex is UnauthorizedAccessException ? "\n\nThe game folder is protected (for example Program Files). Run abl-not as administrator once, or copy the files by hand." : ""), "abl-not", 0x10); }
+                        }
                         else if (cmd == opts.Count + 5) { Cfg.AutoCheckUpdates = !Cfg.AutoCheckUpdates; dirty = true; }
                         else if (cmd == opts.Count + 6) UpdateFlow(true);
                         break;

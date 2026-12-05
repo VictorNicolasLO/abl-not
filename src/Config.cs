@@ -51,6 +51,8 @@ namespace AblOverlay
         public int AdaptiveMaxPoints { get; set; } = 60;
         public int UpdateChannel { get; set; } = -1;          // 0 = stable releases only, 1 = also betas, -1 = not chosen yet (follows the installed version)
         public string UpdateBranch { get; set; } = "";          // used when UpdateChannel = 2: follow the CI build of this branch
+        public List<GameRule> Games { get; set; } = new List<GameRule>();   // per-program rules (see GameRules.cs)
+        public bool AutoSwitch { get; set; } = true;            // apply the rules while those programs are in the foreground
         public bool AutoCheckUpdates { get; set; } = true;     // look for a new version at start (only checks, never installs by itself)
         [System.Text.Json.Serialization.JsonIgnore] public int Channel { get { return UpdateChannel == 2 && string.IsNullOrEmpty(UpdateBranch) ? 1 : UpdateChannel >= 0 ? UpdateChannel : (Updater.CurrentIsPre ? 1 : 0); } }
         public bool Experimental { get; set; } = false;      // shows the experimental settings (colour test patterns, channel power weights); off = hidden and not applied
@@ -83,6 +85,7 @@ namespace AblOverlay
             if (c == null) { c = new Config(); c.Path = p; c.Apply(Presets.Find(c.Preset) ?? Presets.All[0]); c.Save(); return c; }
             c.Path = p;
             if (c.Params == null) c.Params = new Dictionary<string, double>();
+            if (c.Games == null) c.Games = new List<GameRule>();
             return c;
         }
 

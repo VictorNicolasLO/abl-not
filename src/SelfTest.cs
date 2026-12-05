@@ -88,6 +88,27 @@ namespace AblOverlay
                 Check(cut, "a new layout that stays is a cut");
             }
 
+            // 7. game rules + ReShade helper (temp folder)
+            {
+                var cfg = new Config(); cfg.Games.Add(new GameRule { Exe = "Game.exe", Action = 2 });
+                Check(GameWatch.Find(cfg, "game.EXE") != null && GameWatch.Find(cfg, "other.exe") == null, "rule lookup ignores case");
+                string tmp = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "ablnot-selftest-" + Guid.NewGuid().ToString("N").Substring(0, 6));
+                System.IO.Directory.CreateDirectory(tmp); string exe = System.IO.Path.Combine(tmp, "game.exe"); System.IO.File.WriteAllText(exe, "x");
+                try
+                {
+                    if (System.IO.File.Exists(Paths.ShaderPath(cfg.Shader)))
+                    {
+                        string note = ReShadeHelper.Install(cfg, exe);
+                        string dir = System.IO.Path.Combine(tmp, "reshade-shaders", "Shaders", "abl-not");
+                        Check(ReShadeHelper.IsInstalled(exe) && System.IO.File.Exists(System.IO.Path.Combine(dir, "abl-not-preset.ini")), "ReShade helper writes the shader and preset");
+                        ReShadeHelper.Uninstall(exe);
+                        Check(!ReShadeHelper.IsInstalled(exe) && !System.IO.Directory.Exists(dir) && System.IO.File.Exists(exe), "ReShade helper removes only its own files");
+                    }
+                    else Console.WriteLine("SKIP ReShade helper (shader folder not found)");
+                }
+                finally { try { System.IO.Directory.Delete(tmp, true); } catch { } }
+            }
+
             Console.WriteLine(fails == 0 ? "ALL PASSED" : fails + " FAILED");
             return fails == 0 ? 0 : 1;
         }
