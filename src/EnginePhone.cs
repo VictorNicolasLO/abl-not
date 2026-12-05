@@ -239,9 +239,23 @@ namespace AblOverlay
                 else { body = "{\"ok\":false,\"error\":\"bad command\"}"; code = 400; }
                 if (code != 400 && cmd != "play") { Thread.Sleep(30); body = StateJson(); if (cmd == "show") body = body.TrimEnd('}') + ",\"seq\":" + patShownSeqWanted + "}"; code = 200; }
             }
+            else if (path == "/v2/start")
+            {   // the phone only says "start"; the PC decides the mode
+                if (Cal2.Armed)
+                {
+                    Cal2.Prepare(Gui.Cfg); VidScript = Cal2.Script;
+                    body = "{\"ok\":true,\"mode\":\"v2\",\"script\":" + VideoScript.ToJson(VidScript) + "}"; code = 200;
+                    try { File.WriteAllText(Path.Combine(CaptureDir, "script.json"), body); } catch { }
+                }
+                else { Cal2.V2 = false; body = "{\"ok\":true,\"mode\":\"none\"}"; code = 200; }
+            }
+            else if (path == "/v2/poll")
+            {
+                body = Cal2.PhoneCmds.TryDequeue(out string pc2) ? pc2 : "{}"; code = 200;
+            }
             else if (path == "/script")
             {
-                VidScript = VideoScript.Build(Math.Max(400, Math.Min(2000, PatMaxNits)));
+                Cal2.V2 = false; VidScript = VideoScript.Build(Math.Max(400, Math.Min(2000, PatMaxNits)));
                 body = VideoScript.ToJson(VidScript); code = 200;
                 try { File.WriteAllText(Path.Combine(CaptureDir, "script.json"), body); } catch { }
             }
@@ -256,6 +270,10 @@ namespace AblOverlay
                     string csv = Encoding.ASCII.GetString(ms.ToArray()); File.WriteAllText(Path.Combine(CaptureDir, "stream.csv"), csv);
                     double d = hdr.TryGetValue("X-PcMinusPhoneNs", out string xd) && double.TryParse(xd, NumberStyles.Float, CultureInfo.InvariantCulture, out double dv) ? dv : 0;
                     var vsc = VidScript; if (vsc == null) { vr = new VideoResult { Error = "No script was played." }; }
+                    else if (Cal2.V2)
+                    {
+                        string err = Cal2.Handle(csv, d, CaptureDir); vr = new VideoResult { Error = err }; if (err.Length == 0 && Cal2.Last != null) vr.Notes.AddRange(Cal2.Last.Lines);
+                    }
                     else vr = VideoAnalyzer.Analyze(vsc, VideoIO.ParseCsv(csv), (d - VidStartNs()) / 1e9);
                 }
                 catch (Exception e) { vr = new VideoResult { Error = "Analysis failed: " + e.Message }; }

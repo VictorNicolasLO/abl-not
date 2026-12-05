@@ -96,11 +96,12 @@ namespace AblOverlay
         }
 
         const string PatHlsl = @"
-cbuffer C : register(b0) { float4 rect; float4 p; float4 m; };
+cbuffer C : register(b0) { float4 rect; float4 p; float4 m; float4 r2; float4 p2; };
 float4 main(float4 pos : SV_Position) : SV_Target
 {
     float2 q = pos.xy;
     float v = (q.x >= rect.x && q.x < rect.z && q.y >= rect.y && q.y < rect.w) ? p.x : 0.0;
+    if (q.x >= r2.x && q.x < r2.z && q.y >= r2.y && q.y < r2.w) v = p2.x;
     int ch = (int)p.w;   // 0 white, 1 red, 2 green, 3 blue: which channels the window drives
     float3 win = float3(v, v, v);
     if (ch == 1) win = float3(v, 0, 0); else if (ch == 2) win = float3(0, v, 0); else if (ch == 3) win = float3(0, 0, v);
@@ -171,7 +172,7 @@ float4 main(float4 pos : SV_Position) : SV_Target
                     (void*)((delegate* unmanaged[Stdcall]<IntPtr, IntPtr>)Com.S(vsBlob, 3))(vsBlob),
                     ((delegate* unmanaged[Stdcall]<IntPtr, UIntPtr>)Com.S(vsBlob, 4))(vsBlob), IntPtr.Zero, &vs), "CreateVertexShader");
                 rel.Add(vs); Com.Rel(vsBlob);
-                BD bd = new BD { ByteWidth = 48, Bind = 4 }; IntPtr cbuf;
+                BD bd = new BD { ByteWidth = 80, Bind = 4 }; IntPtr cbuf;
                 Com.Ck(((delegate* unmanaged[Stdcall]<IntPtr, BD*, IntPtr, IntPtr*, int>)Com.S(dev, 3))(dev, &bd, IntPtr.Zero, &cbuf), "CreateBuffer"); rel.Add(cbuf);
                 ((delegate* unmanaged[Stdcall]<IntPtr, uint, void>)Com.S(ctx, 24))(ctx, 4);
                 ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, IntPtr*, uint, void>)Com.S(ctx, 11))(ctx, vs, null, 0);
@@ -194,7 +195,7 @@ float4 main(float4 pos : SV_Position) : SV_Target
                 Log.Write("Patterns on " + dname + " " + W + "x" + H + ": " + string.Join(",", wins) + " % at " + level.ToString("0") + " nits.");
 
                 var sw = Stopwatch.StartNew();
-                float* cb = stackalloc float[12];   // once, not per frame (stackalloc in a loop is never freed -> stack overflow after minutes)
+                float* cb = stackalloc float[20];   // once, not per frame (stackalloc in a loop is never freed -> stack overflow after minutes)
                 int idx = 0; bool black = false, auto = false; double phaseStart = 0; bool capBeeped = false; double adhoc = 0;
                 PatAuto = false; PatIndex = 0;
                 Action<int> setIdx = i => { adhoc = 0; idx = Math.Max(0, Math.Min(wins.Count - 1, i)); black = false; capBeeped = false; phaseStart = sw.Elapsed.TotalSeconds; };
@@ -211,7 +212,7 @@ float4 main(float4 pos : SV_Position) : SV_Target
                     else if (cmd == 5) { setIdx(0); auto = false; }
                     else if (cmd == 6) { black = true; auto = false; }
                     else if (cmd == 7) { adhoc = Math.Max(0.1, Math.Min(100, PatShowPct)); black = false; auto = false; capBeeped = false; phaseStart = now; patShownSeq = patReqSeq; }
-                    else if (cmd == 8) { VidScript = VideoScript.Build(Math.Max(400, Math.Min(2000, PatMaxNits))); VidStartTicks = Stopwatch.GetTimestamp() + 3 * Stopwatch.Frequency; VidState = 1; auto = false; black = true; Log.Write("Video script starts in 3 s (" + VideoScript.Total(VidScript).ToString("0") + " s long)"); }
+                    else if (cmd == 8) { if (Cal2.V2 && Cal2.Script != null) { Cal2.Begin(cfg); VidScript = Cal2.Script; } else VidScript = VideoScript.Build(Math.Max(400, Math.Min(2000, PatMaxNits))); VidStartTicks = Stopwatch.GetTimestamp() + 3 * Stopwatch.Frequency; VidState = 1; auto = false; black = true; Log.Write("Video script starts in 3 s (" + VideoScript.Total(VidScript).ToString("0") + " s long)"); }
                     else if (cmd == 9) { VidState = 0; }
                     else if (cmd >= 100) { setIdx(cmd - 100); auto = false; }
                     else if (cmd == 3)
@@ -233,16 +234,22 @@ float4 main(float4 pos : SV_Position) : SV_Target
                             }
                         }
                     }
-                    double curPct = adhoc > 0 ? adhoc : wins[idx]; double lvlNow = lvls[idx]; int colNow = PatColor; bool hideMarks = false;
+                    double curPct = adhoc > 0 ? adhoc : wins[idx]; double lvlNow = lvls[idx]; int colNow = PatColor; bool hideMarks = false; double refPct = 0, refLvl = 0;
                     if (VidState == 1 && VidScript != null)
                     {   // script playback: the step for this instant decides everything
                         var vscr = VidScript; double te = (Stopwatch.GetTimestamp() - VidStartTicks) / (double)Stopwatch.Frequency; hideMarks = true;
-                        if (te >= VideoScript.Total(vscr)) { VidState = 2; black = true; Log.Write("Video script finished"); }
+                        if (te >= VideoScript.Total(vscr)) { VidState = 2; black = true; Log.Write("Video script finished"); if (Cal2.Running) Cal2.End(); }
                         else if (te < 0) black = true;
                         else
                         {
                             int lo = 0, hi = vscr.Count - 1; while (lo < hi) { int mid = (lo + hi + 1) / 2; if (vscr[mid].T <= te) lo = mid; else hi = mid - 1; }
                             var st = vscr[lo]; black = st.Nits <= 0; curPct = Math.Max(0.1, st.Pct); lvlNow = st.Nits; colNow = st.Color; adhoc = 0; PatIndex = lo;
+                            if (Cal2.Running) Cal2.OnStep(st);
+                            if (st.Kind == "anim" && st.Period > 0)
+                            {   // growing and shrinking square (triangle in area) with a fixed reference patch in the centre
+                                double aph = ((te - st.T) / st.Period) % 1.0, tri = 1 - Math.Abs(2 * aph - 1);
+                                curPct = st.Pct + (st.PctMax - st.Pct) * tri; refPct = st.RefPct; refLvl = st.RefLevel;
+                            }
                         }
                     }
                     else if (VidState == 2) black = true;
@@ -254,6 +261,14 @@ float4 main(float4 pos : SV_Position) : SV_Target
                     cb[0] = black ? 0 : x0; cb[1] = black ? 0 : y0; cb[2] = black ? 0 : x0 + rw; cb[3] = black ? 0 : y0 + rh;
                     PatLevelNits = lvlNow; cb[4] = (float)(lvlNow / 80.0); cb[5] = hideMarks ? 0 : mk; cb[6] = black ? 15 : ((adhoc > 0 ? patShownSeq : idx) & 15); cb[7] = colNow;
                     cb[8] = H; cb[9] = msz; cb[10] = mgap; cb[11] = mx0;
+                    if (refPct > 0 && !black)
+                    {
+                        double sr = Math.Sqrt(refPct / 100.0); float qw = (float)Math.Round(W * sr), qh = (float)Math.Round(H * sr);
+                        float qx = (float)Math.Floor((W - qw) / 2), qy = (float)Math.Floor((H - qh) / 2);
+                        cb[12] = qx; cb[13] = qy; cb[14] = qx + qw; cb[15] = qy + qh; cb[16] = (float)(refLvl / 80.0);
+                    }
+                    else { cb[12] = cb[13] = cb[14] = cb[15] = 0; cb[16] = 0; }
+                    cb[17] = cb[18] = cb[19] = 0;
                     ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, uint, void*, void*, uint, uint, void>)Com.S(ctx, 48))(ctx, cbuf, 0, null, cb, 0, 0);
                     IntPtr r = rtv;
                     ((delegate* unmanaged[Stdcall]<IntPtr, uint, IntPtr*, IntPtr, void>)Com.S(ctx, 33))(ctx, 1, &r, IntPtr.Zero);

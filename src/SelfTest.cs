@@ -167,6 +167,15 @@ namespace AblOverlay
 
         static void Cal2Tests()
         {
+            {
+                var sc = Cal2Script.Build(1000, TW, TP, new Cal2Opts());
+                bool mono = true; for (int i = 1; i < sc.Count; i++) if (Math.Abs(sc[i].T - (sc[i - 1].T + sc[i - 1].Dur)) > 1e-6) mono = false;
+                Check(mono && sc.Count > 100, "v2 script: contiguous timeline, " + sc.Count + " steps, " + VideoScript.Total(sc).ToString("0") + " s");
+                Check(sc.Any(x => x.Kind == "verify" && !x.Comp) && sc.Any(x => x.Kind == "verify" && x.Color == 2) && sc.Any(x => x.Kind == "anim" && x.ParamSet == -1) && sc.Any(x => x.Kind == "anim" && x.ParamSet == 4), "v2 script: has OFF steps, colours, baseline and every flicker candidate");
+                int ex = 0; bool linkOk = true; for (int i = 1; i < sc.Count; i++) if (sc[i].Exp != sc[i - 1].Exp && !(sc[i].Kind == "black")) linkOk = false;
+                Check(linkOk, "v2 script: exposure changes only start at a black step");
+                Check(sc.Where(x => x.Kind == "verify" && x.Exp == 0).All(x => x.Nits > 250) && sc.Where(x => x.Kind == "verify" && x.Exp == 1).All(x => x.Nits <= 250), "v2 script: bright levels on the short exposure, dim ones on the long one");
+            }
             var truth = Cal2Model.Make(TW, TP); var cw = new[] { 0.4, 0.45, 0.15 };
             var panel = new SimPanel(truth, cw, 0.45, 2.2);
             var prm = new Dictionary<string, double> { ["TauUp"] = 0, ["TauDown"] = 0 };

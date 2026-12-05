@@ -214,16 +214,22 @@ namespace AblOverlay
         static readonly Dictionary<string, double> saved = new Dictionary<string, double>(); static bool enabledBefore = true; static int lastExp = 0, lastIdx = -1;
         static readonly string[] touched = { "TauUp", "TauDown", "TauPeakRelease", "LutMeasHz", "AntiFlicker", "LinearFollow", "FlickerSwing", "FlickerCount", "FlickerWindow", "FlickerRelease" };
 
-        public static void Begin(Config cfg)
+        public static volatile bool V2;   // the script in VidScript is a V2 script (the stream goes to the V2 analyzer)
+        public static void Prepare(Config cfg)
         {
             double peak = Math.Max(400, Math.Min(2000, Engine.PatMaxNits));
             var pw = Profile.Current(cfg); var pp = pw.Select(w => Profile.Value(cfg, w)).ToArray();
-            Script = Cal2Script.Build(peak, pw, pp, new Cal2Opts { Quick = cfg.Cal2Quick });
+            Script = Cal2Script.Build(peak, pw, pp, new Cal2Opts { Quick = cfg.Cal2Quick }); V2 = true;
             while (PhoneCmds.TryDequeue(out _)) { }
             saved.Clear(); var defs = LutModel.Uniforms().ToDictionary(u => u.Name, u => u.Def);
             foreach (var n in touched) saved[n] = cfg.Params.TryGetValue(n, out double v) ? v : (defs.TryGetValue(n, out double d) ? d : 0);
-            enabledBefore = Engine.Enabled; lastExp = 0; lastIdx = -1; Running = true; Armed = false; Last = null;
-            Log.Write("Calibration V2 starts: " + Script.Count + " steps, " + VideoScript.Total(Script).ToString("0") + " s");
+            Last = null; Log.Write("Calibration V2 prepared: " + Script.Count + " steps, " + VideoScript.Total(Script).ToString("0") + " s");
+        }
+
+        public static void Begin(Config cfg)
+        {
+            if (Script == null) Prepare(cfg);
+            enabledBefore = Engine.Enabled; lastExp = 0; lastIdx = -1; Running = true; Armed = false;
         }
 
         static void Apply(string p)

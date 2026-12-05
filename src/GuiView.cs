@@ -245,7 +245,7 @@ namespace AblOverlay
             // actions
             y += h2 + 16;
             Btn("start", run ? "Stop" : "Start", L, y, 360, 52, true);
-            Btn("calib", "Calibrate…", L + 372, y, Wd - 372, 52, false);
+            float hw2 = (Wd - 372 - 8) / 2; Btn("calib", "Calibrate…", L + 372, y, hw2, 52, false); Btn("cal2", "Calibrate V2", L + 372 + hw2 + 8, y, hw2, 52, false);
             y += 68;
             string perf = Engine.Perf ?? "";
             Text(perf.Length > 0 ? perf.Replace("|", " · ") : (Engine.Status ?? ""), L, y, Wd, 20, 13, err ? cBad : cMuted);
@@ -366,6 +366,7 @@ namespace AblOverlay
                     }
                 case "start": ToggleEngine(); break;
                 case "calib": OnCommand(ID_CALIB, 0, IntPtr.Zero); break;
+                case "cal2": OnCommand(ID_CAL2, 0, IntPtr.Zero); break;
                 case "lutdbg": OnCommand(ID_LUTDBG, 0, IntPtr.Zero); break;
                 case "folder": OnCommand(ID_FOLDER, 0, IntPtr.Zero); break;
                 case "options":

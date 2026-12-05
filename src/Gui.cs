@@ -14,7 +14,7 @@ namespace AblOverlay
         // window messages / ids
         const uint WM_COMMAND = 0x111, WM_TIMER = 0x113, WM_CLOSE = 0x10, WM_DESTROY = 0x2, WM_SIZE = 0x5, WM_SETFONT = 0x30, WM_SETICON = 0x80, WM_APP = 0x8000;
         const uint WM_TRAY = WM_APP + 1, WM_SHOWME = WM_APP + 2;
-        const int ID_PRESET = 100, ID_SAVEPRESET = 101, ID_PEAK = 110 /*..117*/, ID_SHADER = 130, ID_DISPLAY = 131, ID_PARAMS = 132, ID_MODE = 133, ID_START = 140, ID_DEBUG = 141, ID_FOLDER = 142, ID_PATTERNS = 143, ID_CALIB = 144, ID_POINTS = 145, ID_LUTDBG = 146, ID_OPT = 200 /*..*/;
+        const int ID_PRESET = 100, ID_SAVEPRESET = 101, ID_PEAK = 110 /*..117*/, ID_SHADER = 130, ID_DISPLAY = 131, ID_PARAMS = 132, ID_MODE = 133, ID_START = 140, ID_DEBUG = 141, ID_FOLDER = 142, ID_PATTERNS = 143, ID_CALIB = 144, ID_POINTS = 145, ID_LUTDBG = 146, ID_CAL2 = 147, ID_OPT = 200 /*..*/;
         const int M_SHOW = 1, M_START = 2, M_VISIBLE = 3, M_DEBUG = 4, M_EXIT = 5;
 
         public static Config Cfg;
@@ -200,8 +200,9 @@ namespace AblOverlay
 
             btnStart = Make(hMain, "BUTTON", "Start overlay", 0x10000 | 0x1, 0, 14, y, 150, 32, ID_START);
             btnDebug = Make(hMain, "BUTTON", "Debug bars", 0x3 | 0x10000, 0, 178, y + 5, 110, 22, ID_DEBUG);
-            Make(hMain, "BUTTON", "Calibrate...", 0x10000, 0, 304, y + 3, 130, 26, ID_CALIB);
-            Make(hMain, "BUTTON", "Open folder", 0x10000, 0, 446, y + 3, 106, 26, ID_FOLDER);
+            Make(hMain, "BUTTON", "Calibrate...", 0x10000, 0, 300, y + 3, 96, 26, ID_CALIB);
+            Make(hMain, "BUTTON", "Calibrate V2", 0x10000, 0, 400, y + 3, 96, 26, ID_CAL2);
+            Make(hMain, "BUTTON", "Folder", 0x10000, 0, 500, y + 3, 54, 26, ID_FOLDER);
             y += 42;
             lblStatus = Make(hMain, "STATIC", "", 0, 0, 14, y, 538, 36, 0);
             y += 38;
@@ -517,6 +518,7 @@ namespace AblOverlay
             else if (id == ID_DEBUG) ToggleDebug();
             else if (id == ID_PATTERNS) StartPatterns();
             else if (id == ID_CALIB) CalibWindow.Open(hMain, Cfg);
+            else if (id == ID_CAL2) Cal2Window.Open(hMain, Cfg);
             else if (id == ID_POINTS) PointsWindow.Open(hMain, Cfg);
             else if (id == ID_LUTDBG) LutDebugWindow.Open(hMain, Cfg);
             else if (id == ID_FOLDER) Win.ShellExecuteW(IntPtr.Zero, "open", Paths.Base, null, null, 1);
