@@ -120,7 +120,8 @@ class MainActivity : Activity() {
         root.addView(camBox, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 2.3f))
 
         val side = LinearLayout(this); side.orientation = LinearLayout.VERTICAL; side.setPadding(dp(16), dp(4), dp(4), dp(4))
-        root.addView(side, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
+        val sideScroll = android.widget.ScrollView(this); sideScroll.isFillViewport = true; sideScroll.addView(side, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        root.addView(sideScroll, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
 
         val title = TextView(this); title.text = "abl-not calibration"; title.textSize = 17f; title.setTextColor(cText); title.setTypeface(title.typeface, android.graphics.Typeface.BOLD)
         side.addView(title)
@@ -166,12 +167,12 @@ class MainActivity : Activity() {
         card.addView(cardUp, lp(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0f, 4))
         side.addView(card, lp(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0f, 8))
 
-        startBtn = Button(this); startBtn.text = "2. Start measurement"; styleButton(startBtn, true)
-        startBtn.setOnClickListener { if (worker?.isAlive == true) stopReq = true else startMeasurement() }
-        side.addView(startBtn, lp(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0f, 8))
-        videoBtn = Button(this); videoBtn.text = "Start (PC decides the mode)"; styleButton(videoBtn, false)
+        videoBtn = Button(this); videoBtn.text = "Start (PC decides the mode)"; styleButton(videoBtn, true)
         videoBtn.setOnClickListener { if (worker?.isAlive == true) stopReq = true else startVideo() }
-        side.addView(videoBtn, lp(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0f, 4))
+        side.addView(videoBtn, lp(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0f, 8))
+        startBtn = Button(this); startBtn.text = "Old photo measurement"; styleButton(startBtn, false)
+        startBtn.setOnClickListener { if (worker?.isAlive == true) stopReq = true else startMeasurement() }
+        side.addView(startBtn, lp(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0f, 4))
         status = TextView(this); status.text = "Open Calibrate... in abl-not and start the test patterns on the PC: it shows the address and a 4-digit code. This app finds the PC by itself; type the code, aim at the centre of the screen."
         status.gravity = Gravity.TOP; status.textSize = 13f; status.setTextColor(cMuted)
         val sv = android.widget.ScrollView(this); sv.addView(status)
@@ -307,7 +308,7 @@ class MainActivity : Activity() {
         worker = Thread {
             try { measure(r, client, settle) }
             catch (e: Exception) { say("Error: ${e.message}") }
-            finally { try { client.cmd("black") } catch (_: Exception) {}; runOnUiThread { startBtn.text = "2. Start measurement"; for (v in setupViews) v.visibility = View.VISIBLE; card.visibility = View.GONE } }
+            finally { try { client.cmd("black") } catch (_: Exception) {}; runOnUiThread { startBtn.text = "Old photo measurement"; for (v in setupViews) v.visibility = View.VISIBLE; card.visibility = View.GONE } }
         }.also { it.start() }
     }
 
