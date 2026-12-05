@@ -1,5 +1,13 @@
 # Changelog
 
+## Calibration V2 (experimental branch, untested on real hardware)
+
+One mode: press **Calibrate V2** on the PC, then Start in the phone app (the PC decides what to show). About 10 minutes, no further input:
+- Phase A: the video run (ABL profile, ABL timing, channel weights).
+- Phase B: the same scenes again with the compensation ON and the temporal filters off (200 nits with and without compensation, bright levels near the profile, red / green / blue at 200 nits), so the app can check that the compensated screen really holds the level. If it does not, one correction step of the profile is proposed (Apply refined profile / Undo). A limiter-style panel that stays flat even with the compensation off is reported instead of "fixed".
+- Phase C: flicker test. A square grows and shrinks between 2 % and 60 % at 500 nits (like dragging a white window) while a fixed 150-nit reference patch in the middle is filmed. Your temporal settings and four alternatives are scored on the reference patch brightness; the best one can be applied (and undone).
+- Phone: exposure changes during the run are commanded by the PC; linking steps keep the brightness scale across exposures.
+
 ## 0.2.0-beta.2 (prerelease branch)
 
 Focus: a more precise ABL estimate (less flicker without long fades), easier use, and safer LUT mode.

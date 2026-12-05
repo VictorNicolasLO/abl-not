@@ -165,7 +165,7 @@ class MainActivity : Activity() {
         startBtn = Button(this); startBtn.text = "2. Start measurement"; styleButton(startBtn, true)
         startBtn.setOnClickListener { if (worker?.isAlive == true) stopReq = true else startMeasurement() }
         side.addView(startBtn, lp(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0f, 8))
-        videoBtn = Button(this); videoBtn.text = "Video run (new)"; styleButton(videoBtn, false)
+        videoBtn = Button(this); videoBtn.text = "Start (PC decides the mode)"; styleButton(videoBtn, false)
         videoBtn.setOnClickListener { if (worker?.isAlive == true) stopReq = true else startVideo() }
         side.addView(videoBtn, lp(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0f, 4))
         status = TextView(this); status.text = "Open Calibrate... in abl-not and start the test patterns on the PC: it shows the address and a 4-digit code. This app finds the PC by itself; type the code, aim at the centre of the screen."
@@ -321,7 +321,7 @@ class MainActivity : Activity() {
         worker = Thread {
             try { videoRun(r, client) }
             catch (e: Exception) { say("Video run error: ${e.message}") }
-            finally { try { client.cmd("black") } catch (_: Exception) {}; runOnUiThread { videoBtn.text = "Video run (new)"; startBtn.isEnabled = true } }
+            finally { try { client.cmd("black") } catch (_: Exception) {}; runOnUiThread { videoBtn.text = "Start (PC decides the mode)"; startBtn.isEnabled = true } }
         }.also { it.start() }
     }
 
@@ -346,7 +346,9 @@ class MainActivity : Activity() {
             val t0 = android.os.SystemClock.elapsedRealtimeNanos(); val pcNs = pc.clock(); val t1 = android.os.SystemClock.elapsedRealtimeNanos()
             if (t1 - t0 < bestRtt) { bestRtt = t1 - t0; d = pcNs - (t0 + t1) / 2 }
         }
-        val steps = pc.script().getJSONArray("steps")
+        val v2 = try { pc.v2Start() } catch (_: Exception) { null }
+        val isV2 = v2 != null && v2.optString("mode") == "v2"
+        val steps = (if (isV2) v2!!.getJSONObject("script") else pc.script()).getJSONArray("steps")
         val last = steps.getJSONObject(steps.length() - 1)
         val total = last.getDouble("t") + last.getDouble("dur")
         val dur = total + 3.0 + 3.0
@@ -354,7 +356,18 @@ class MainActivity : Activity() {
         val t00 = System.nanoTime()
         val tick = Thread { while (!stopReq && System.nanoTime() - t00 < (dur * 1e9).toLong()) { say("Video run: ${((System.nanoTime() - t00) / 1e9).toInt()} / ${dur.toInt()} s. Do not touch the phone or the screen."); Thread.sleep(2000) } }
         tick.start()
-        val frames = r.record(dur, exp, iso, roi, { try { pc.play() } catch (_: Exception) {} }, { stopReq })
+        val wantExp = java.util.concurrent.atomic.AtomicLong(0L)
+        val poller = Thread {
+            while (isV2 && !stopReq && System.nanoTime() - t00 < (dur * 1e9).toLong()) {
+                try {
+                    val c = pc.v2Poll()
+                    if (c.optString("cmd") == "exposure") wantExp.set(maxOf(1L, (exp * c.optDouble("mul", 1.0)).toLong()))
+                } catch (_: Exception) {}
+                Thread.sleep(120)
+            }
+        }
+        poller.start()
+        val frames = r.record(dur, exp, iso, roi, { try { pc.play() } catch (_: Exception) {} }, { stopReq }, { wantExp.getAndSet(0L) })
         if (stopReq) { try { pc.cmd("stopvideo") } catch (_: Exception) {}; return say("Stopped.") }
         if (frames.size < 100) return say("Only ${frames.size} frames were recorded. This phone may not deliver RAW video; use the normal measurement.")
         val sb = StringBuilder()

@@ -304,7 +304,7 @@ class CameraRig(private val ctx: Context, private val tex: SurfaceTexture) {
      * Films with locked exposure for durationSec and returns one row per frame (RAW, so the values are linear).
      * onStarted runs on the calling thread right after the frames start to flow.
      */
-    fun record(durationSec: Double, exposureNs: Long, iso: Int, roi: Roi, onStarted: () -> Unit, stop: () -> Boolean): List<VideoFrameRec> {
+    fun record(durationSec: Double, exposureNs: Long, iso: Int, roi: Roi, onStarted: () -> Unit, stop: () -> Boolean, newExposure: () -> Long = { 0L }): List<VideoFrameRec> {
         val cam = camera ?: return emptyList()
         val s = session ?: return emptyList()
         val rd = reader ?: return emptyList()
@@ -319,29 +319,37 @@ class CameraRig(private val ctx: Context, private val tex: SurfaceTexture) {
         val map = chars.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)!!
         val rawSize = android.util.Size(rd.width, rd.height)
         val minDur = try { map.getOutputMinFrameDuration(ImageFormat.RAW_SENSOR, rawSize) } catch (_: Exception) { 33_333_333L }
-        val b = cam.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW)
-        b.addTarget(rd.surface)
-        b.set(CaptureRequest.CONTROL_MODE, CaptureRequest.CONTROL_MODE_OFF)
-        b.set(CaptureRequest.CONTROL_AE_MODE, CaptureRequest.CONTROL_AE_MODE_OFF)
-        b.set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_OFF)
-        b.set(CaptureRequest.CONTROL_AWB_MODE, CaptureRequest.CONTROL_AWB_MODE_OFF)
-        b.set(CaptureRequest.LENS_FOCUS_DISTANCE, focusDist)
-        b.set(CaptureRequest.SENSOR_EXPOSURE_TIME, exposureNs)
-        b.set(CaptureRequest.SENSOR_SENSITIVITY, iso)
-        b.set(CaptureRequest.SENSOR_FRAME_DURATION, maxOf(exposureNs, minDur, 16_666_666L))
-        b.set(CaptureRequest.NOISE_REDUCTION_MODE, CaptureRequest.NOISE_REDUCTION_MODE_OFF)
-        b.set(CaptureRequest.EDGE_MODE, CaptureRequest.EDGE_MODE_OFF)
-        b.set(CaptureRequest.SHADING_MODE, CaptureRequest.SHADING_MODE_OFF)
-        s.setRepeatingRequest(b.build(), object : CameraCaptureSession.CaptureCallback() {
+        val cb = object : CameraCaptureSession.CaptureCallback() {
             override fun onCaptureCompleted(sess: CameraCaptureSession, req: CaptureRequest, r: TotalCaptureResult) {
                 val ts = r.get(CaptureResult.SENSOR_TIMESTAMP) ?: return
                 metas[ts] = longArrayOf(r.get(CaptureResult.SENSOR_EXPOSURE_TIME) ?: exposureNs, (r.get(CaptureResult.SENSOR_SENSITIVITY) ?: iso).toLong())
                 shiftRef.compareAndSet(Long.MIN_VALUE, android.os.SystemClock.elapsedRealtimeNanos() - ts)   // sensor clock -> phone realtime clock (accurate to tens of ms; the sync flashes refine it)
             }
-        }, handler)
+        }
+        fun issue(expNs: Long) {
+            val b = cam.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW)
+            b.addTarget(rd.surface)
+            b.set(CaptureRequest.CONTROL_MODE, CaptureRequest.CONTROL_MODE_OFF)
+            b.set(CaptureRequest.CONTROL_AE_MODE, CaptureRequest.CONTROL_AE_MODE_OFF)
+            b.set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_OFF)
+            b.set(CaptureRequest.CONTROL_AWB_MODE, CaptureRequest.CONTROL_AWB_MODE_OFF)
+            b.set(CaptureRequest.LENS_FOCUS_DISTANCE, focusDist)
+            b.set(CaptureRequest.SENSOR_EXPOSURE_TIME, expNs)
+            b.set(CaptureRequest.SENSOR_SENSITIVITY, iso)
+            b.set(CaptureRequest.SENSOR_FRAME_DURATION, maxOf(expNs, minDur, 16_666_666L))
+            b.set(CaptureRequest.NOISE_REDUCTION_MODE, CaptureRequest.NOISE_REDUCTION_MODE_OFF)
+            b.set(CaptureRequest.EDGE_MODE, CaptureRequest.EDGE_MODE_OFF)
+            b.set(CaptureRequest.SHADING_MODE, CaptureRequest.SHADING_MODE_OFF)
+            s.setRepeatingRequest(b.build(), cb, handler)
+        }
+        issue(exposureNs)
         try { onStarted() } catch (_: Exception) {}
         val end = System.nanoTime() + (durationSec * 1e9).toLong()
-        while (System.nanoTime() < end && !stop()) Thread.sleep(50)
+        while (System.nanoTime() < end && !stop()) {
+            Thread.sleep(50)
+            val ne = newExposure()
+            if (ne > 0) { try { issue(ne) } catch (_: Exception) {} }   // the PC asked for another exposure class (the frames carry their real exposure time)
+        }
         try { s.stopRepeating() } catch (_: Exception) {}
         Thread.sleep(400)
         rd.setOnImageAvailableListener(null, null)

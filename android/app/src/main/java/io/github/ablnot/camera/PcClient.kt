@@ -56,6 +56,12 @@ class PcClient(private val base: String, private val code: String = "") {
     /** Video calibration: the script the PC will play (the last step gives the length). */
     fun script(): JSONObject = read(open("/script", "GET"))
 
+    /** Calibration V2: the phone only says start. Answers {"mode":"v2","script":{...}} when the PC armed V2, else {"mode":"none"}. */
+    fun v2Start(): JSONObject = read(open("/v2/start", "GET"))
+
+    /** Calibration V2: next command from the PC ({} when there is none), e.g. {"cmd":"exposure","mul":4}. */
+    fun v2Poll(): JSONObject = read(open("/v2/poll", "GET"))
+
     /** PC pattern clock in nanoseconds. */
     fun clock(): Long = read(open("/clock", "GET")).getLong("pc")
 
