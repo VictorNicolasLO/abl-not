@@ -114,6 +114,10 @@ I found no tool that does *ABL-aware dynamic tone mapping* on the PC side. Relat
 
 MIT, see [LICENSE](LICENSE).
 
+## Using it
+
+See [docs/HOWTO.md](docs/HOWTO.md) and [CHANGELOG.md](CHANGELOG.md).
+
 ## Updating
 
 Options ▾ → **Check for updates…** downloads the newest release from GitHub and installs it in place, then offers to restart. Choose the channel in the same menu: *stable* (full releases), *pre-release* (betas too) or a *branch build* picked by name (CI publishes a rolling build for every branch pushed; for testing work in progress). The app also checks at start (switch it off in the menu) and shows "Update available" in the footer; it never installs by itself. Only the exe and the files shipped in the release (shaders, presets) are replaced; your settings, calibration photos, your own presets and custom shaders are never touched. Replaced shaders/presets are copied to `update-backup/<old version>/` first.

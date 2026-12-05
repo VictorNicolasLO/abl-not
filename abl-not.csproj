@@ -10,7 +10,7 @@
     <ImplicitUsings>disable</ImplicitUsings>
     <ApplicationIcon>assets/app.ico</ApplicationIcon>
     <ApplicationManifest>assets/app.manifest</ApplicationManifest>
-    <Version>0.2.0-beta.1</Version>
+    <Version>0.2.0-beta.2</Version>
     <Product>abl-not</Product>
     <Description>HDR brightness compensation for QD-OLED monitors with aggressive ABL</Description>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>

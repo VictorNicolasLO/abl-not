@@ -1,0 +1,33 @@
+# Changelog
+
+## 0.2.0-beta.2 (prerelease branch)
+
+Focus: a more precise ABL estimate (less flicker without long fades), easier use, and safer LUT mode.
+
+### ABL precision
+- **Solved feedback** (LUT mode and the Hybrid shader, on by default). The panel's ABL reacts to the *displayed* image, which the lift has brightened. The app now solves "the allowed peak that matches the image after the lift" each measurement instead of assuming the game image. The solver iterates from the previous solution, so it cannot oscillate and it keeps its state (hysteresis) where the profile is steep (about 5 to 10 % windows). Settings: `OutputFeedback` (0 = old behaviour), `FeedbackIters`.
+- **Linear follower** for attack / release / peak release: constant speed in brightness stops instead of an exponential tail. The times mean "seconds for a 4x change". The old exponential stays as an option.
+- **Anti-flicker damper**: after repeated big swings of the allowed peak, only the rise back up is slowed (attack is never slowed).
+- **Scene-cut detector** (LUT mode, off by default): tells real cuts (picture structure changes) from flashes and fades, and can snap or speed up the transition.
+- **Measurements per second** (LUT mode): 1 to 2 per second is enough with long attack / release times and uses almost no resources.
+
+### Easier to use
+- **Per-game rules**: Options > "Add the last program in front", then click the rule to choose: shader overlay, LUT mode, pause abl-not, or stabilise (flat profile, ABL never engages). Applied about 3 s after the program is in front.
+- **ReShade helper**: for games that already use ReShade, copies the shader with your calibrated profile and a preset into the game's `reshade-shaders\Shaders\abl-not` folder (and removes exactly those files again). The game keeps its own G-Sync and gets no overlay and no added latency.
+- **In-app updater** with stable / pre-release / branch channels. Settings, photos, presets and your own shaders are never touched.
+- **Copy diagnostics** (Options): version, displays, settings and the last log lines to the clipboard. Nothing is sent anywhere.
+- **Debug bars** are labelled and show input fps, output fps and processing delay.
+
+### Safety
+- **Crash recovery**: a marker file is kept while the display gamma ramp is altered; if the app was killed, the next start restores the display.
+- **Panic hotkey** Ctrl+Alt+F12 (works in every mode): stops the engine and restores the display.
+
+### Other
+- Output dither in the Hybrid shader (hides banding from the lift).
+- `abl-not.exe --selftest` runs synthetic checks (solver, scene cut, rules, ReShade helper); CI runs it.
+- Adaptive calibration with four methods, phone app renamed "abl-not calibration", experimental switch, Export shader in the main window.
+
+### Known limits (not testable without the monitor)
+- The solver assumes the panel's ABL follows the weighted load model and the calibrated profile.
+- The shader overlay still breaks the game's direct flip: G-Sync / VRR pacing can suffer. Use LUT mode or the ReShade helper for those games.
+- Exclusive fullscreen is not supported by the overlay.
