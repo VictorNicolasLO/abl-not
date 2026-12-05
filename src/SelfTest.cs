@@ -111,6 +111,7 @@ namespace AblOverlay
             }
 
             VideoTests();
+            Cal2Tests();
 
             Console.WriteLine(fails == 0 ? "ALL PASSED" : fails + " FAILED");
             return fails == 0 ? 0 : 1;
@@ -145,5 +146,83 @@ namespace AblOverlay
             var r4 = VideoAnalyzer.Analyze(sc, VideoSynth.Make(sc, o4, out double c4), c4);
             Check(r4.Notes.Exists(n => n.Contains("clipped")), "video: clipping is flagged");
         }
+
+        static readonly double[] TW = { 1, 2, 5, 10, 25, 50, 75, 100 };
+        static readonly double[] TP = { 1014, 976, 748, 448, 355, 300, 271, 249 };
+
+        static double Tail(double[] y, double sec, double dt) { int n = (int)(sec / dt); double a = 0; for (int i = y.Length - n; i < y.Length; i++) a += y[i]; return a / n; }
+
+        static List<VerifyPoint> VerifyRun(SimPanel panel, double[] curP, Dictionary<string, double> prm, Func<string, double, double> P, Random rnd, double hold = 6)
+        {
+            var comp = new SimComp(Cal2Model.Make(TW, curP, prm), P); var pts = new List<VerifyPoint>();
+            for (int wi = 0; wi < TW.Length; wi++) foreach (double lv in new[] { 100.0, 200, 0.7 * curP[wi], 0.9 * curP[wi] })
+            {
+                double w = TW[wi]; Func<double, SimScene> sc = t => new SimScene { Pct = w, Level = lv };
+                var on = SimWorld.Run(panel, comp, sc, hold, 1.0 / 30); var off = SimWorld.Run(panel, null, sc, hold, 1.0 / 30);
+                int e = on.YMain.Length - 1;
+                pts.Add(new VerifyPoint { Pct = w, Level = lv, YOn = Tail(on.YMain, 1, on.Dt) * (1 + 0.01 * (rnd.NextDouble() - 0.5) * 2), YOff = Tail(off.YMain, 1, off.Dt), C = on.C[e], Pk = on.Pk[e], Sigma = 0.01 });
+            }
+            return pts;
+        }
+
+        static void Cal2Tests()
+        {
+            var truth = Cal2Model.Make(TW, TP); var cw = new[] { 0.4, 0.45, 0.15 };
+            var panel = new SimPanel(truth, cw, 0.45, 2.2);
+            var prm = new Dictionary<string, double> { ["TauUp"] = 0, ["TauDown"] = 0 };
+            Func<string, double, double> P = (n, d) => prm.TryGetValue(n, out double v) ? v : d;
+            var rnd = new Random(5);
+
+            // 1. verification: the right profile passes (headroom scenes), a tilted profile is detected and refined within a few passes
+            var good = VerifyRun(panel, TP, prm, P, rnd); var rg = Cal2Verify.Evaluate(good, TW, TP, prm, cw);
+            Check(rg.WorstProf < 0.04, "verify: correct profile gives small profile error (worst " + (100 * rg.WorstProf).ToString("0.0") + " %, " + rg.Headroom + " scenes, " + rg.NoHeadroom + " without headroom)");
+            var cur = TP.Select((v, i) => Math.Min(1000.0, v * Math.Pow(TW[i] / 10.0, 0.1))).ToArray(); double first = 0, last = 0; int passes = 0;
+            for (int pass = 0; pass < 5; pass++)
+            {
+                var pts = VerifyRun(panel, cur, prm, P, rnd); var r = Cal2Verify.Evaluate(pts, TW, cur, prm, cw);
+                Console.WriteLine("  pass " + pass + " worst " + (100 * r.WorstProf).ToString("0.0") + " mean " + (100 * r.MeanProf).ToString("0.0") + " p " + string.Join(" ", cur.Select(x => x.ToString("0"))));
+                if (pass == 0) first = r.WorstProf; last = r.WorstProf; passes = pass;
+                if (r.Pass) break;
+                cur = Cal2Verify.Refine(r, TW, cur, prm, cw);
+            }
+            double maxNode = 0; for (int i = 0; i < TW.Length; i++) maxNode = Math.Max(maxNode, Math.Abs(Math.Log(cur[i] / TP[i])));
+            Check(first > 0.08, "verify: a tilted profile is detected (worst " + (100 * first).ToString("0.0") + " %)");
+            Check(last < 0.04 && passes <= 4, "verify: refinement converges (worst " + (100 * last).ToString("0.0") + " % after " + (passes + 1) + " passes, nodes within " + (100 * maxNode).ToString("0.0") + " %)");
+
+            // 2. flicker: the square grows and shrinks; the reference patch must stay constant
+            Func<double, Func<double, SimScene>> tri = per => t => { double ph = (t % per) / per, f = ph < 0.5 ? ph * 2 : 2 - ph * 2; return new SimScene { Pct = 2 + 58 * f, Level = 500, RefPct = 2, RefLevel = 150 }; };
+            Func<Dictionary<string, double>, double> fsOf = extra =>
+            {
+                var pp = new Dictionary<string, double>(extra); Func<string, double, double> PP = (n, d) => pp.TryGetValue(n, out double v) ? v : d;
+                var cmp = new SimComp(Cal2Model.Make(TW, TP, pp), PP); var l = new List<FlickerSpeed>();
+                foreach (double per in new[] { 4.0, 1.0 }) { var tr = SimWorld.Run(panel, cmp, tri(per), per * 4, 1.0 / 60); l.Add(Cal2Flicker.Score(tr.YRef, tr.Dt, per)); }
+                return Cal2Flicker.Combine(l).FS;
+            };
+            double delta = Math.Log(model0Delta(truth));
+            var cands = Cal2Flicker.Candidates(0.45, 2.2, delta, new Dictionary<string, double> { ["TauUp"] = 0, ["TauDown"] = 0 });
+            var fs = cands.Select(fsOf).ToArray();
+            Console.WriteLine("  flicker FS: " + string.Join(", ", fs.Select(x => x.ToString("0.00"))));
+            int best = Cal2Flicker.Pick(fs, 0.05);
+            Check(fs[0] > 1.5, "flicker: instant follower on this panel is flagged (FS " + fs[0].ToString("0.00") + ")");
+            Check(best > 0 && fs[best] < 0.7 * fs[0], "flicker: a candidate setting is found that cuts the score (" + fs[0].ToString("0.00") + " -> " + fs[best].ToString("0.00") + ")");
+
+            // 3. channel weights from the colour sweeps (shift fit)
+            var ws = new[] { 1.0, 2, 5, 10, 25, 50, 75, 100 }; var relW = new double[ws.Length]; var relC = new double[3][]; for (int c = 0; c < 3; c++) relC[c] = new double[ws.Length];
+            for (int i = 0; i < ws.Length; i++)
+            {
+                var pw = new SimPanel(truth, cw, 1e-3, 1e-3);
+                foreach (int col in new[] { 0, 1, 2, 3 })
+                {
+                    var tr = SimWorld.Run(pw, null, t => new SimScene { Pct = ws[i], Level = 1000, Color = col }, 1.0, 1.0 / 30);
+                    double y = Tail(tr.YMain, 0.3, tr.Dt); if (col == 0) relW[i] = y; else relC[col - 1][i] = y;
+                }
+            }
+            double w0 = relW[0]; for (int i = 0; i < ws.Length; i++) relW[i] /= w0; for (int c = 0; c < 3; c++) { double c0 = relC[c][0]; for (int i = 0; i < ws.Length; i++) relC[c][i] /= c0; }
+            var notes = new List<string>(); var fw = Cal2Channels.Fit(ws, relW, relC, out double frms, notes);
+            double wd = fw == null ? 9 : Math.Max(Math.Abs(fw[0] - cw[0]), Math.Max(Math.Abs(fw[1] - cw[1]), Math.Abs(fw[2] - cw[2])));
+            Check(fw != null && wd < 0.06, "channels: shift fit finds the weights (" + (fw == null ? "none" : string.Join("/", fw.Select(x => x.ToString("0.00")))) + " vs 0.40/0.45/0.15, rms " + (100 * frms).ToString("0.0") + " %)");
+        }
+
+        static double model0Delta(LutModel m) { return m.ProfileAt(0.02 * 500) / Math.Max(m.ProfileAt(0.6 * 500), 1); }
     }
 }

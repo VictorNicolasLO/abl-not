@@ -117,7 +117,7 @@ float2 main(float4 pos : SV_Position) : SV_Target
                 float* grid = stackalloc float[4096]; float* gridMax = stackalloc float[4096];
                 int head = 0, tail = 0, count = 0;
                 bool haveSmooth = false; double sMean = 0, sPeak = 0, sF1 = 0, sF2 = 0, lastT = 0, rMean = 0, rPeak = 0, rF1 = 0, rF2 = 0, sPkc = 0, rPkc = 0, lastPkc = -1, fT = -1, fPk = -1, flkPivot = 0, flkDir = 0, flkScore = 0; bool flkDamped = false;
-                var cutDet = new SceneCutDetector(); double cutBoostUntil = -1; bool cutNow = false; double lastMeasT = -1e9, solvedC = -1, dMean = 0, dPeak = 0, dF1 = 0, dF2 = 0; int dIters = 0; double target = model.DisplayPeak, lastApplied = -1, lastSetT = -1e9, lastCheckT = 0, fpsT = 0; int measures = 0, updates = 0; bool warned = false;
+                var cutDet = new SceneCutDetector(); var follower = new AblFollower((n, d) => lutP.TryGetValue(n, out double fv) ? fv : d); double cutBoostUntil = -1; bool cutNow = false; double lastMeasT = -1e9, solvedC = -1, dMean = 0, dPeak = 0, dF1 = 0, dF2 = 0; int dIters = 0; double target = model.DisplayPeak, lastApplied = -1, lastSetT = -1e9, lastCheckT = 0, fpsT = 0; int measures = 0, updates = 0; bool warned = false;
                 string result = "stop";
 
                 ushort[] lastRamp = null; string runStatus = "Running - LUT mode (gamma ramp) on " + dname + " (" + W + "x" + H + ")", pausedStatus = "Paused (overlay off) - LUT mode on " + dname;
@@ -223,36 +223,9 @@ float2 main(float4 pos : SV_Position) : SV_Target
                             sMean = rMean; sPeak = rPeak; sF1 = rF1; sF2 = rF2;
                             if (fresh || solvedC < 0) solvedC = model.SolveCurveLike(grid, gridMax, fPk < 0 ? rPkc : fPk, solvedC, out dMean, out dPeak, out dF1, out dF2, out dIters);   // allowed peak consistent with the lifted image
                             double tRaw = solvedC;
-                            int cutMode = (int)(lutP.TryGetValue("CutMode", out double cmo) ? cmo : 0);
-                            if (cutNow && cutMode > 0)
-                            {
-                                cutNow = false;
-                                if (cutMode == 1 && !flkDamped) { fT = tRaw; fPk = rPkc; flkDir = 0; }   // snap: the picture is new, no point in fading from the old one
-                                else cutBoostUntil = now + 1000.0 * (lutP.TryGetValue("CutBoostTime", out double cbt) ? cbt : 0.4);
-                            }
-                            if (fT < 0) { fT = tRaw; fPk = rPkc; }
-                            else
-                            {
-                                double ln4 = 1.3862944, lt = Math.Log(Math.Max(tRaw, 1.0)), ls = Math.Log(Math.Max(fT, 1.0));
-                                bool af = lutP.TryGetValue("AntiFlicker", out double afv) && afv > 0.5;
-                                double fRel = lutP.TryGetValue("FlickerRelease", out double fr) ? fr : 2;
-                                if (af)
-                                {   // counts big up/down steps of the raw allowed peak; while damped only the rise back is slowed
-                                    double fs = (lutP.TryGetValue("FlickerSwing", out double fsw) ? fsw : 0.8) * 0.6931472, fc = lutP.TryGetValue("FlickerCount", out double fcn) ? fcn : 4, fw = Math.Max(lutP.TryGetValue("FlickerWindow", out double fwn) ? fwn : 1.5, 0.05);
-                                    flkScore = Math.Max(0, flkScore - dt * fc / fw);
-                                    if (flkDir == 0) { flkPivot = lt; flkDir = 1; }
-                                    else if (flkDir > 0) { if (lt > flkPivot) flkPivot = lt; else if (flkPivot - lt >= fs) { flkScore += 1; flkDir = -1; flkPivot = lt; } }
-                                    else { if (lt < flkPivot) flkPivot = lt; else if (lt - flkPivot >= fs) { flkScore += 1; flkDir = 1; flkPivot = lt; } }
-                                    if (flkScore >= fc) flkDamped = true; else if (flkScore <= 0.5) flkDamped = false;
-                                }
-                                else { flkDamped = false; flkScore = 0; flkDir = 0; }
-                                if (flkDamped) { tauD = Math.Max(tauD, fRel); tauR = Math.Max(tauR, fRel); }
-                                if (now < cutBoostUntil) { double cs = lutP.TryGetValue("CutSpeed", out double csv) ? csv : 0.15; tauU *= cs; tauD *= cs; tauR *= cs; }
-                                double tau = lt < ls ? tauU : tauD, stp = tau <= 0 ? 1e4 : ln4 * dt / tau;
-                                fT = Math.Exp(ls + Math.Max(-stp, Math.Min(stp, lt - ls)));
-                                if (rPkc >= fPk || tauR <= 0) fPk = rPkc;
-                                else { double lp = Math.Log(Math.Max(rPkc, 1.0)), lq = Math.Log(Math.Max(fPk, 1.0)), sp = ln4 * dt / tauR; fPk = Math.Exp(lq + Math.Max(-sp, Math.Min(0, lp - lq))); }
-                            }
+                            follower.Step(now, dt, tRaw, rPkc, cutNow, tauU, tauD, tauR);
+                            if (cutNow) cutNow = false;
+                            fT = follower.FT; fPk = follower.FPk; flkDamped = follower.Damped;
                             sPkc = fPk; target = fT;
                         }
                         else
