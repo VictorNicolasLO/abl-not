@@ -304,6 +304,7 @@ class CameraRig(private val ctx: Context, private val tex: SurfaceTexture) {
      * Films with locked exposure for durationSec and returns one row per frame (RAW, so the values are linear).
      * onStarted runs on the calling thread right after the frames start to flow.
      */
+    @Volatile var lastRecordError: String = ""
     fun record(durationSec: Double, exposureNs: Long, iso: Int, roi: Roi, onStarted: () -> Unit, stop: () -> Boolean, newExposure: () -> Long = { 0L }): List<VideoFrameRec> {
         val cam = camera ?: return emptyList()
         val s = session ?: return emptyList()
@@ -342,13 +343,15 @@ class CameraRig(private val ctx: Context, private val tex: SurfaceTexture) {
             b.set(CaptureRequest.SHADING_MODE, CaptureRequest.SHADING_MODE_OFF)
             s.setRepeatingRequest(b.build(), cb, handler)
         }
+        lastRecordError = ""
         issue(exposureNs)
         try { onStarted() } catch (_: Exception) {}
         val end = System.nanoTime() + (durationSec * 1e9).toLong()
         while (System.nanoTime() < end && !stop()) {
             Thread.sleep(50)
             val ne = newExposure()
-            if (ne > 0) { try { issue(ne) } catch (_: Exception) {} }   // the PC asked for another exposure class (the frames carry their real exposure time)
+            if (ne > 0) { try { issue(ne.coerceIn(minExposureNs, maxExposureNs)) } catch (e: Exception) { lastRecordError = "exposure change failed: " + e.message } }
+            if (camera == null) { lastRecordError = "the camera was closed by the system"; break }   // the PC asked for another exposure class (the frames carry their real exposure time)
         }
         try { s.stopRepeating() } catch (_: Exception) {}
         Thread.sleep(400)

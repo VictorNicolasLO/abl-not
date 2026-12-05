@@ -57,6 +57,8 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        val oldHandler = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { t, e -> try { getSharedPreferences("abl", MODE_PRIVATE).edit().putString("lastCrash", e.stackTraceToString().take(1500)).commit() } catch (_: Throwable) {}; oldHandler?.uncaughtException(t, e) }
         buildUi()
         if (checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(arrayOf(Manifest.permission.CAMERA), 1)
@@ -64,6 +66,8 @@ class MainActivity : Activity() {
         pcAddress = prefs.getString("ip", "") ?: ""
         if (pcAddress.isNotEmpty()) { pcState.text = "Last PC remembered"; }
         findPcQuiet()
+        val crash = prefs.getString("lastCrash", "") ?: ""
+        if (crash.isNotEmpty()) { prefs.edit().remove("lastCrash").apply(); say("The app stopped last time:\n" + crash) }
     }
 
     /** On start: look for the PC without bothering the user if it is not there yet. */
@@ -320,7 +324,7 @@ class MainActivity : Activity() {
         videoBtn.text = "Stop"; startBtn.isEnabled = false
         worker = Thread {
             try { videoRun(r, client) }
-            catch (e: Exception) { say("Video run error: ${e.message}") }
+            catch (e: Throwable) { say("Video run error: ${e}"); prefs.edit().putString("lastCrash", e.stackTraceToString().take(1500)).apply() }
             finally { try { client.cmd("black") } catch (_: Exception) {}; runOnUiThread { videoBtn.text = "Start (PC decides the mode)"; startBtn.isEnabled = true } }
         }.also { it.start() }
     }
@@ -368,7 +372,8 @@ class MainActivity : Activity() {
         }
         poller.start()
         val frames = r.record(dur, exp, iso, roi, { try { pc.play() } catch (_: Exception) {} }, { stopReq }, { wantExp.getAndSet(0L) })
-        if (stopReq) { try { pc.cmd("stopvideo") } catch (_: Exception) {}; return say("Stopped.") }
+        if (stopReq) { try { pc.cmd("stopvideo") } catch (_: Exception) {}; return say("Stopped." + (if (r.lastRecordError.isNotEmpty()) " Reason: " + r.lastRecordError else "")) }
+        if (r.lastRecordError.isNotEmpty()) say("Recording problem: ${r.lastRecordError}. Sending what was recorded...")
         if (frames.size < 100) return say("Only ${frames.size} frames were recorded. This phone may not deliver RAW video; use the normal measurement.")
         val sb = StringBuilder()
         for (f in frames) sb.append(f.tNs).append(',').append(f.expNs).append(',').append(f.iso).append(',')
