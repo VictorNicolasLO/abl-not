@@ -71,6 +71,23 @@ namespace AblOverlay
             var r = model.BuildRamp(400, 600); bool rm = true; for (int i = 1; i < 256; i++) if (r[i] < r[i - 1]) rm = false;
             Check(rm, "ramp monotone");
 
+            // 6. scene-cut detector: gain changes and flashes are not cuts, a new picture is
+            {
+                var det = new SceneCutDetector(); float* a = stackalloc float[4096]; float* b = stackalloc float[4096];
+                for (int y = 0; y < 64; y++) for (int x = 0; x < 64; x++) { a[y * 64 + x] = (x < 32) ? 400f : 5f; b[y * 64 + x] = (y < 32) ? 400f : 5f; }   // b = a different layout
+                float* dim = stackalloc float[4096]; for (int i = 0; i < 4096; i++) dim[i] = a[i] * 0.25f;
+                double t = 0; bool any = false;
+                for (int i = 0; i < 20; i++) { t += 0.016; det.Update(t, a, false); }
+                for (int i = 0; i < 20; i++) { t += 0.016; any |= det.Update(t, dim, false); }   // fade / flash: gain only
+                Check(!any, "a pure brightness change is not a cut (S=" + det.LastS.ToString("0.00") + ")");
+                for (int i = 0; i < 20; i++) { t += 0.016; det.Update(t, a, false); }
+                t += 1.5; det.Update(t, b, false); t += 0.016; any = det.Update(t, a, false);   // one-frame flash of a different layout
+                Check(!any, "a single odd frame is not a cut");
+                bool cut = false; t += 1.5;
+                for (int i = 0; i < 12; i++) { t += 0.016; cut |= det.Update(t, b, false); }
+                Check(cut, "a new layout that stays is a cut");
+            }
+
             Console.WriteLine(fails == 0 ? "ALL PASSED" : fails + " FAILED");
             return fails == 0 ? 0 : 1;
         }

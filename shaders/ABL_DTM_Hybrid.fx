@@ -95,6 +95,7 @@ uniform float FlickerCount < ui_category = "Anti-flicker"; ui_label = "Steps nee
 uniform float FlickerWindow < ui_category = "Anti-flicker"; ui_label = "Detection window / calm time (s)"; ui_tooltip = "The steps must happen within about this time; the damping also ends after about this long without steps."; ui_type = "slider"; ui_min = 0.3; ui_max = 5.0; > = 1.5;
 uniform float FlickerRelease < ui_category = "Anti-flicker"; ui_label = "Damped release time (s per 4x change)"; ui_tooltip = "While damped, the allowed peak rises back at this constant speed (never faster than the normal release)."; ui_type = "slider"; ui_min = 0.0; ui_max = 8.0; > = 2.0;
 
+uniform float DitherAmp < ui_category = "Output"; ui_label = "Output dither (PQ codes, 0 = off)"; ui_tooltip = "Adds triangular noise of this many 10-bit PQ codes to the final image, which hides banding caused by the lift. Black is never dithered."; ui_type = "slider"; ui_min = 0.0; ui_max = 2.0; > = 0.5;
 uniform bool Debug < ui_label = "Debug bars"; > = true;
 uniform float StatFpsIn;     // overlay statistics, written by the app (hidden in the parameter list)
 uniform float StatFpsOut;
@@ -657,7 +658,17 @@ float4 PS_Apply(float4 vpos : SV_Position, float2 uv : TEXCOORD) : SV_Target
     else if (ColorMode == 1) outN = lum;
     else if (ColorMode == 2) outN = lerp(lum, pc, saturate(pc / DisplayPeak));   // Reinhard-Jodie: weight = per-channel result
     else                     outN = lerp(lum, pc, ColorBlend);
-    float3 outEnc = FromNits(HueClip3(outN));
+    float3 outNits = HueClip3(outN);
+    if (DitherAmp > 0.0)
+    {   // triangular noise of DitherAmp 10-bit PQ codes (interleaved gradient noise), never on black
+        float2 dp = vpos.xy;
+        float  n1 = frac(52.9829189 * frac(dot(dp, float2(0.06711056, 0.00583715))));
+        float  n2 = frac(52.9829189 * frac(dot(dp + 5.588238, float2(0.06711056, 0.00583715))));
+        float3 pq = NitsToPQ(outNits);
+        pq += step(1.0 / 1023.0, pq) * ((n1 - n2) * DitherAmp / 1023.0);
+        outNits = PQtoNits(saturate(pq));
+    }
+    float3 outEnc = FromNits(outNits);
 
     if (Debug && vpos.y < 80.0 && vpos.x < 660.0)
     {

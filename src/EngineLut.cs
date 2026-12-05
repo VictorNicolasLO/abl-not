@@ -117,7 +117,7 @@ float2 main(float4 pos : SV_Position) : SV_Target
                 float* grid = stackalloc float[4096]; float* gridMax = stackalloc float[4096];
                 int head = 0, tail = 0, count = 0;
                 bool haveSmooth = false; double sMean = 0, sPeak = 0, sF1 = 0, sF2 = 0, lastT = 0, rMean = 0, rPeak = 0, rF1 = 0, rF2 = 0, sPkc = 0, rPkc = 0, lastPkc = -1, fT = -1, fPk = -1, flkPivot = 0, flkDir = 0, flkScore = 0; bool flkDamped = false;
-                double lastMeasT = -1e9, solvedC = -1, dMean = 0, dPeak = 0, dF1 = 0, dF2 = 0; int dIters = 0; double target = model.DisplayPeak, lastApplied = -1, lastSetT = -1e9, lastCheckT = 0, fpsT = 0; int measures = 0, updates = 0; bool warned = false;
+                var cutDet = new SceneCutDetector(); double cutBoostUntil = -1; bool cutNow = false; double lastMeasT = -1e9, solvedC = -1, dMean = 0, dPeak = 0, dF1 = 0, dF2 = 0; int dIters = 0; double target = model.DisplayPeak, lastApplied = -1, lastSetT = -1e9, lastCheckT = 0, fpsT = 0; int measures = 0, updates = 0; bool warned = false;
                 string result = "stop";
 
                 ushort[] lastRamp = null; string runStatus = "Running - LUT mode (gamma ramp) on " + dname + " (" + W + "x" + H + ")", pausedStatus = "Paused (overlay off) - LUT mode on " + dname;
@@ -191,6 +191,15 @@ float2 main(float4 pos : SV_Position) : SV_Target
                             double bc = 0; for (int j = 0; j < 4; j++) for (int i = 0; i < 4; i++) bc += gridMax[(by * 4 + j) * 64 + bx * 4 + i];
                             if (bc / 16.0 > pkc) pkc = bc / 16.0;
                         }
+                        {
+                            int cm = (int)(lutP.TryGetValue("CutMode", out double cmv) ? cmv : 0);
+                            if (cm > 0)
+                            {
+                                cutDet.CutStruct = lutP.TryGetValue("CutStruct", out double c1v) ? c1v : 0.75; cutDet.CutFrac = lutP.TryGetValue("CutFrac", out double c2v) ? c2v : 0.4;
+                                cutDet.CutConfirm = lutP.TryGetValue("CutConfirm", out double c3v) ? c3v : 0.08; cutDet.MinGap = lutP.TryGetValue("CutMinGap", out double c4v) ? c4v : 1.0;
+                                if (cutDet.Update(now / 1000.0, grid, flkDamped)) cutNow = true;
+                            }
+                        }
                         rMean = sum / 4096.0; rPeak = pk; rPkc = pkc; rF1 = n1 / 4096.0; rF2 = n2 / 4096.0;
                         if (!haveSmooth) { sMean = rMean; sPeak = rPeak; sPkc = rPkc; sF1 = rF1; sF2 = rF2; haveSmooth = true; lastT = now; }
                     }
@@ -207,6 +216,13 @@ float2 main(float4 pos : SV_Position) : SV_Target
                             sMean = rMean; sPeak = rPeak; sF1 = rF1; sF2 = rF2;
                             if (fresh || solvedC < 0) solvedC = model.SolveCurveLike(grid, gridMax, fPk < 0 ? rPkc : fPk, solvedC, out dMean, out dPeak, out dF1, out dF2, out dIters);   // allowed peak consistent with the lifted image
                             double tRaw = solvedC;
+                            int cutMode = (int)(lutP.TryGetValue("CutMode", out double cmo) ? cmo : 0);
+                            if (cutNow && cutMode > 0)
+                            {
+                                cutNow = false;
+                                if (cutMode == 1 && !flkDamped) { fT = tRaw; fPk = rPkc; flkDir = 0; }   // snap: the picture is new, no point in fading from the old one
+                                else cutBoostUntil = now + 1000.0 * (lutP.TryGetValue("CutBoostTime", out double cbt) ? cbt : 0.4);
+                            }
                             if (fT < 0) { fT = tRaw; fPk = rPkc; }
                             else
                             {
@@ -224,6 +240,7 @@ float2 main(float4 pos : SV_Position) : SV_Target
                                 }
                                 else { flkDamped = false; flkScore = 0; flkDir = 0; }
                                 if (flkDamped) { tauD = Math.Max(tauD, fRel); tauR = Math.Max(tauR, fRel); }
+                                if (now < cutBoostUntil) { double cs = lutP.TryGetValue("CutSpeed", out double csv) ? csv : 0.15; tauU *= cs; tauD *= cs; tauR *= cs; }
                                 double tau = lt < ls ? tauU : tauD, stp = tau <= 0 ? 1e4 : ln4 * dt / tau;
                                 fT = Math.Exp(ls + Math.Max(-stp, Math.Min(stp, lt - ls)));
                                 if (rPkc >= fPk || tauR <= 0) fPk = rPkc;

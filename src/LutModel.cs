@@ -302,6 +302,13 @@ namespace AblOverlay
             add("FlickerRelease", "Damped release time (s per 4x change)", "Anti-flicker", "float", 2, 0, 8, null);
             add("TauUp", "Attack time, scene gets brighter (s per 4x change)", "Temporal", "float", 0, 0, 3, null);
             add("TauDown", "Release time, scene gets darker (s per 4x change)", "Temporal", "float", 0, 0, 5, null);
+            add("CutMode", "Scene cut: 0 off, 1 snap to the new level, 2 speed up the fade", "Scene cut", "int", 0, 0, 2, new[] { "Off", "Snap on a cut", "Speed up on a cut" });
+            add("CutStruct", "Structure change needed (stops)", "Scene cut", "float", 0.75, 0.3, 2, null);
+            add("CutFrac", "Share of the picture that must change", "Scene cut", "float", 0.4, 0.1, 0.9, null);
+            add("CutConfirm", "Confirm time (s, flashes are shorter)", "Scene cut", "float", 0.08, 0.02, 0.5, null);
+            add("CutMinGap", "Minimum time between cuts (s)", "Scene cut", "float", 1.0, 0.2, 5, null);
+            add("CutSpeed", "Boost: times multiplied by", "Scene cut", "float", 0.15, 0.02, 1, null);
+            add("CutBoostTime", "Boost duration (s)", "Scene cut", "float", 0.4, 0.1, 2, null);
             add("LutSyncReadback", "Wait for each measurement (lowest latency)", "LUT", "bool", 1, 0, 1, null);
             add("LutPollNoWait", "Don't sleep between frames (busy-poll, uses a CPU core)", "LUT", "bool", 0, 0, 1, null);
             add("LutMeasHz", "Measurements per second (0 = every frame)", "LUT", "float", 0, 0, 60, null);
