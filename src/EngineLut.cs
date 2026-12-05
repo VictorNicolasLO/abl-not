@@ -133,8 +133,15 @@ float2 main(float4 pos : SV_Position) : SV_Target
                     bool poll = lutP.TryGetValue("LutPollNoWait", out double pw) && pw > 0.5;
                     // wake up every ramp period even when no new desktop frame arrives, so the attack/release fades keep stepping at LutMaxHz
                     uint tickMs = (uint)Math.Max(1, Math.Min(16, Math.Round(1000.0 / Math.Max(1, lutP.TryGetValue("LutMaxHz", out double thz) ? thz : 60))));   // busy-poll instead of sleeping until the next frame
-                    IntPtr res;
-                    int hr = ((delegate* unmanaged[Stdcall]<IntPtr, uint, byte*, IntPtr*, int>)Com.S(dup, 8))(dup, poll ? 0u : tickMs, info, &res);
+                    IntPtr res = IntPtr.Zero;
+                    double measHz0 = lutP.TryGetValue("LutMeasHz", out double mz0) ? mz0 : 0, tDue = sw.Elapsed.TotalMilliseconds - lastMeasT;
+                    int hr;
+                    if (measHz0 >= 0.05 && tDue < 1000.0 / measHz0 - 1)
+                    {   // low measurement rate: no need to touch the desktop duplication until the next measurement is due (saves the per-frame acquire/release while a game runs at 100+ fps)
+                        Thread.Sleep((int)Math.Max(1, Math.Min(tickMs, 1000.0 / measHz0 - tDue)));
+                        hr = unchecked((int)0x887A0027);
+                    }
+                    else hr = ((delegate* unmanaged[Stdcall]<IntPtr, uint, byte*, IntPtr*, int>)Com.S(dup, 8))(dup, poll ? 0u : tickMs, info, &res);
                     if (hr == unchecked((int)0x887A0026)) { Log.Write("Desktop duplication lost (display mode change?). Restarting..."); result = "restart"; break; }
                     if (hr >= 0)
                     {
@@ -161,7 +168,7 @@ float2 main(float4 pos : SV_Position) : SV_Target
 
                     // read back finished grids without waiting (newest wins)
                     bool fresh = false;
-                    bool sync = !lutP.TryGetValue("LutSyncReadback", out double sv) || sv > 0.5;   // wait for this frame's measurement (no 1-frame lag)
+                    double mzS = lutP.TryGetValue("LutMeasHz", out double mzs) ? mzs : 0; bool sync = lutP.TryGetValue("LutSyncReadback", out double sv) ? sv > 0.5 : !(mzS >= 0.05 && mzS <= 15);   // low measurement rates: do not block the CPU waiting for the GPU (a 1-frame lag does not matter there)   // wait for this frame's measurement (no 1-frame lag)
                     while (count > 0)
                     {
                         MAPD m;
