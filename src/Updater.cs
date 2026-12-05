@@ -51,11 +51,13 @@ namespace AblOverlay
 
         static HttpClient Http()
         {
-            var h = new HttpClient { Timeout = TimeSpan.FromMinutes(5) };
+            var h = new HttpClient { Timeout = TimeSpan.FromMinutes(5) };   // downloads; lookups below use ApiHttp
             h.DefaultRequestHeaders.UserAgent.ParseAdd("abl-not-updater/" + Current);
             h.DefaultRequestHeaders.Accept.ParseAdd("application/vnd.github+json");
             return h;
         }
+
+        static HttpClient ApiHttp() { var h = Http(); h.Timeout = TimeSpan.FromSeconds(20); return h; }
 
         // SemVer-ish compare: 0.2.0 > 0.2.0-beta.2 > 0.2.0-beta.1
         public static int Compare(string a, string b)
@@ -104,7 +106,7 @@ namespace AblOverlay
         public static List<string> Branches()
         {
             var l = new List<string>();
-            using (var h = Http())
+            using (var h = ApiHttp())
             {
                 string json = h.GetStringAsync("https://api.github.com/repos/" + Repo + "/releases?per_page=60").GetAwaiter().GetResult();
                 using (var doc = JsonDocument.Parse(json))
@@ -120,7 +122,7 @@ namespace AblOverlay
         // Newest build of a branch (tag branch-<name>); "newer" means a different commit than the running one
         public static Release LatestBranch(string branch)
         {
-            using (var h = Http())
+            using (var h = ApiHttp())
             {
                 string json = h.GetStringAsync("https://api.github.com/repos/" + Repo + "/releases/tags/" + BranchTag(branch)).GetAwaiter().GetResult();
                 using (var doc = JsonDocument.Parse(json))
@@ -135,7 +137,7 @@ namespace AblOverlay
         // Newest release on the channel (blocking, call from a worker thread). null = none found.
         public static Release Latest(int channel)
         {
-            using (var h = Http())
+            using (var h = ApiHttp())
             {
                 string json = h.GetStringAsync("https://api.github.com/repos/" + Repo + "/releases?per_page=30").GetAwaiter().GetResult();
                 Release best = null;

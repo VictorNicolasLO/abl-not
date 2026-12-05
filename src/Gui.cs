@@ -463,6 +463,7 @@ namespace AblOverlay
                     case WM_TRAY:
                         { int ev = Lo(l); if (ev == 0x202 || ev == 0x203) ShowMain(); else if (ev == 0x205) TrayMenu(); return IntPtr.Zero; }
                     case WM_SHOWME: ShowMain(); return IntPtr.Zero;
+                    case WM_APP + 3: ShowBranchMenu(); return IntPtr.Zero;
                 }
             }
             catch (Exception e) { Log.Write("UI error: " + e.Message); }

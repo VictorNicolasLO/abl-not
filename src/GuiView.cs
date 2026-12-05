@@ -398,6 +398,19 @@ namespace AblOverlay
             InvalidateRect(h, IntPtr.Zero, false);
         }
     
+        static List<string> pendingBranches;
+        // runs on the UI thread (WM_APP + 3)
+        public static void ShowBranchMenu()
+        {
+            var bs = pendingBranches; if (bs == null || bs.Count == 0) return;
+            IntPtr menu = Win.CreatePopupMenu();
+            for (int i = 0; i < bs.Count; i++) Win.AppendMenuW(menu, (uint)(Cfg.Channel == 2 && Cfg.UpdateBranch == bs[i] ? 8 : 0), (UIntPtr)(i + 1), bs[i]);
+            POINT pt; Win.GetCursorPos(out pt);
+            Win.SetForegroundWindow(hMain);
+            int cmd = Win.TrackPopupMenu(menu, 0x100, pt.X, pt.Y, 0, hMain, IntPtr.Zero); Win.DestroyMenu(menu);
+            if (cmd >= 1 && cmd <= bs.Count) { Cfg.UpdateChannel = 2; Cfg.UpdateBranch = bs[cmd - 1]; Cfg.Save(); Updater.Available = null; UpdateFlow(true); }
+        }
+
         static void PickBranch(IntPtr h)
         {
             Updater.Status = "Looking up branch builds…"; Repaint();
@@ -408,12 +421,7 @@ namespace AblOverlay
                 Updater.Status = ""; Repaint();
                 if (err != null) { Win.MessageBoxW(hMain, "Could not list branch builds:\n" + err, "abl-not", 0x10); return; }
                 if (bs.Count == 0) { Win.MessageBoxW(hMain, "No branch builds are published yet. They appear after a push to a branch is built by CI.", "abl-not", 0x40); return; }
-                IntPtr menu = Win.CreatePopupMenu();
-                for (int i = 0; i < bs.Count; i++) Win.AppendMenuW(menu, (uint)(Cfg.Channel == 2 && Cfg.UpdateBranch == bs[i] ? 8 : 0), (UIntPtr)(i + 1), bs[i]);
-                POINT pt; Win.GetCursorPos(out pt);
-                Win.SetForegroundWindow(hMain);
-                int cmd = Win.TrackPopupMenu(menu, 0x100, pt.X, pt.Y, 0, hMain, IntPtr.Zero); Win.DestroyMenu(menu);
-                if (cmd >= 1 && cmd <= bs.Count) { Cfg.UpdateChannel = 2; Cfg.UpdateBranch = bs[cmd - 1]; Cfg.Save(); Updater.Available = null; UpdateFlow(true); }
+                pendingBranches = bs; Win.PostMessageW(hMain, WM_APP + 3, IntPtr.Zero, IntPtr.Zero);   // the menu must open on the window's own thread
             }) { IsBackground = true }.Start();
         }
 
