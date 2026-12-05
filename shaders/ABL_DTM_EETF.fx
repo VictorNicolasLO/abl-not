@@ -286,6 +286,27 @@ float Glyph(int d, int gx, int gy)
     return float((masks[d] >> bit) & 1);
 }
 
+// --- tiny 3x5 letters (A=1..Z=26, 0 = space; 6 letters packed per int, 5 bits each) drawn 6x8 px per glyph ---
+float LetterMask(int c, int gx, int gy)
+{
+    int lm[27] = { 0, 0x2bed, 0x6bae, 0x3923, 0x6b6e, 0x79a7, 0x79a4, 0x396b, 0x5bed, 0x7497, 0x126a, 0x5bad, 0x4927, 0x5fed, 0x6b6d, 0x2b6a, 0x6ba4, 0x2b7b, 0x6bad, 0x388e, 0x7492, 0x5b6f, 0x5b6a, 0x5bfd, 0x5aad, 0x5a92, 0x72a7 };
+    int bit = 14 - (gy * 3 + gx);
+    return float((lm[c] >> bit) & 1);
+}
+float TextMask(int a, int b, float2 p)
+{
+    if (p.x < 0.0 || p.y < 0.0) return 0.0;
+    int2 q = int2(p);
+    if (q.y >= 8 || q.x >= 96) return 0.0;
+    int i  = q.x / 8;
+    int gx = (q.x % 8) / 2;
+    int gy = (q.y * 5) / 8;
+    if (gx > 2) return 0.0;
+    int w  = (i < 6) ? a : b;
+    int c  = (w >> (5 * (i % 6))) & 31;
+    return (c == 0) ? 0.0 : LetterMask(c, gx, gy);
+}
+
 // Number (0..9999, leading zeros hidden) with optional '%' sign. p = pixel offset from the top-left, S = pixel scale.
 float NumberMask(int value, bool pct, float2 p, int S)
 {
@@ -415,7 +436,7 @@ float4 PS_Apply(float4 vpos : SV_Position, float2 uv : TEXCOORD) : SV_Target
     else                     outN = lerp(lum, pc, ColorBlend);
     float3 outEnc = FromNits(HueClip3(outN));
 
-    if (Debug && vpos.y < 70.0 && vpos.x < 500.0)
+    if (Debug && vpos.y < 80.0 && vpos.x < 660.0)
     {
         float x = vpos.x / 500.0;
         float3 bar;
@@ -444,6 +465,25 @@ float4 PS_Apply(float4 vpos : SV_Position, float2 uv : TEXCOORD) : SV_Target
                 if (NumberMask(int(StatFpsOut + 0.5), false, p - float2(320.0, 0.0), 3) > 0.5) bar = float3(0, 210, 210);    // cyan: output fps (frames the overlay showed)
                 if (NumberMask(int(StatDelay + 0.5),  false, p - float2(400.0, 0.0), 3) > 0.5) bar = float3(255, 110, 110);  // red: processing delay in ms (capture to present)
             }
+        }
+        if (vpos.x >= 500.0) bar = float3(20, 20, 20);
+        if (vpos.x >= 506.0 && vpos.y < 50.0)
+        {   // legend for the bars: mean nits / allowed peak (curve_like) / brightest area / area method / mean method
+            int r = int(vpos.y / 10.0);
+            int la = (r == 0) ? 459949 : (r == 1) ? 192393601 : (r == 2) ? 361648 : (r == 3) ? 38465 : 39224098, lb = (r == 0) ? 0 : (r == 1) ? 4 : (r == 2) ? 0 : (r == 3) ? 0 : 14;
+            float2 lp = float2(vpos.x - 508.0, vpos.y - float(r) * 10.0 - 1.0);
+            if (TextMask(la, lb, lp) > 0.5) bar = float3(210, 210, 210);
+        }
+        if (vpos.y >= 70.0)
+        {   // names of the numbers above (window %, allowed peak, mean, input fps, output fps, delay)
+            bar = float3(20, 20, 20);
+            float2 lp = float2(vpos.x, vpos.y - 71.0);
+            if (TextMask(787626295, 0, lp - float2(0.0,   0.0)) > 0.5) bar = float3(230, 200, 0);
+            if (TextMask(192393601, 4, lp - float2(80.0,  0.0)) > 0.5) bar = float3(250, 130, 0);
+            if (TextMask(459949, 0, lp - float2(150.0, 0.0)) > 0.5) bar = float3(110, 110, 255);
+            if (TextMask(479219206, 0, lp - float2(240.0, 0.0)) > 0.5) bar = float3(90, 230, 90);
+            if (TextMask(720391686, 20, lp - float2(320.0, 0.0)) > 0.5) bar = float3(0, 210, 210);
+            if (TextMask(26259620, 621, lp - float2(400.0, 0.0)) > 0.5) bar = float3(255, 110, 110);
         }
         outEnc = FromNits(bar);
     }

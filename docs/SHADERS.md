@@ -57,3 +57,5 @@ Normal operation uses your attack/release times (set them to 0 for fully immedia
 ## Debug bars: frame statistics (shader overlay)
 
 The number row of the debug bars now also shows, to the right of the window / curve_like / mean numbers: **green** = input fps (frames the game produced, as seen by the desktop capture), **cyan** = output fps (frames the overlay presented), **red** = processing delay in ms (from the captured frame to the end of Present). They update once per second.
+
+The debug bars are now labelled: a legend to the right of the five bars (MEAN, ALLOWED = curve_like, PEAK, AREA, BY MEAN) and a name under each number (WINDOW, ALLOWED, MEAN, FPS IN, FPS OUT, DELAY MS).
