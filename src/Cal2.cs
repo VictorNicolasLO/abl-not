@@ -136,7 +136,9 @@ namespace AblOverlay
             if (pts.Count >= 8)
             {
                 var vr = Cal2Verify.Evaluate(pts, pw, pp, extra, chanW); res.Verify = vr; L.Add(vr.Summary); res.VerifyMismatch = vr.ModelMismatch;
-                if (!vr.ModelMismatch && !vr.Pass) { res.NewPeaks = Cal2Verify.Refine(vr, pw, pp, extra, chanW); L.Add("A refined profile is ready (one correction step). Apply it and run Calibration V2 again to confirm."); }
+                bool unreliable = vr.WorstProf > 0.5 || vr.MeanProf > 0.25;
+                if (unreliable) { L.Add("The verification scenes do not agree with the profile by far more than a real compensation error could explain (worst " + (vr.WorstProf * 100).ToString("0") + " %). That points to a bad measurement (exposure, window position or timing), not to the profile, so no correction is proposed. Do not apply anything from this run; run again with the phone still and the screen centred."); }
+                else if (!vr.ModelMismatch && !vr.Pass) { res.NewPeaks = Cal2Verify.Refine(vr, pw, pp, extra, chanW); L.Add("A refined profile is ready (one correction step). Apply it and run Calibration V2 again to confirm."); }
             }
             else L.Add("Verification: too few usable scenes (" + pts.Count + ").");
 
