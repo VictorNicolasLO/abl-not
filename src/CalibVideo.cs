@@ -182,8 +182,19 @@ namespace AblOverlay
             // clock: fine lag for both bursts
             double l1, l2; double q1 = FindLag(fr, g, sc, sync1, coarseOffset, out l1), q2 = FindLag(fr, g, sc, sync2, coarseOffset, out l2);
             res.SyncQuality = Math.Min(q1, q2);
-            if (q1 < 0.85 || q2 < 0.85) { res.Error = "Could not find the sync flashes in the video (match " + q1.ToString("0.00") + " / " + q2.ToString("0.00") + "). Is the screen in view?"; return res; }
-            double c1 = sc[sync1].T + 0.65, c2 = sc[sync2].T + 0.65;           // burst centres in script time
+            double covered = fr[fr.Count - 1].T + coarseOffset, scriptEnd = VideoScript.Total(sc);
+            if (q1 >= 0.85 && q2 < 0.85 && covered < sc[sync2].T + 14)
+            {   // the recording ended before the closing sync burst: continue with the opening burst alone (no drift correction)
+                N.Add("The recording stopped at " + covered.ToString("0") + " s of " + scriptEnd.ToString("0") + " s, before the closing sync flashes; using the opening ones only (clock drift not corrected).");
+                l2 = l1; q2 = q1; sync2 = -1;
+            }
+            else if (q1 >= 0.85 && q2 < 0.85)
+            {   // the closing burst was not recognised although the recording covers it: trust the opening one (clocks drift by only a few ppm)
+                N.Add("The closing sync flashes were not recognised (match " + q2.ToString("0.00") + "); using the opening ones only (clock drift not corrected). Recording covered " + covered.ToString("0") + " s of " + scriptEnd.ToString("0") + " s.");
+                l2 = l1; q2 = q1; sync2 = -1;
+            }
+            if (q1 < 0.85 || q2 < 0.85) { res.Error = "Could not find the sync flashes in the video (match " + q1.ToString("0.00") + " / " + q2.ToString("0.00") + "; recording covered " + covered.ToString("0") + " s of " + scriptEnd.ToString("0") + " s). Is the screen in view?"; return res; }
+            double c1 = sc[sync1].T + 0.65, c2 = sync2 >= 0 ? sc[sync2].T + 0.65 : c1 + 100;           // burst centres in script time
             double p1 = c1 - coarseOffset - l1, p2 = c2 - coarseOffset - l2;   // the same instants in phone time
             double k = (c2 - c1) / (p2 - p1), a = c1 - k * p1;
             res.ClockOffset = a; res.ClockDrift = k - 1;
