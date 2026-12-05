@@ -258,7 +258,7 @@ namespace AblOverlay
 
             // footer
             Link("options", "Options ▾", L, fy); Link("lutdbg", "LUT live view", L + 92, fy); Link("folder", "Open folder", L + 208, fy);
-            Text(Updater.Status != "" ? Updater.Status : Updater.Available != null ? "Update available: " + Updater.Available.Tag : "v" + Updater.Current, L + Wd - 260, fy, 260, 22, 12, Updater.Available != null && Updater.Status == "" ? cAccent : cMuted, false, 2);
+            Text(Updater.Status != "" ? Updater.Status : Updater.Available != null ? "Update available: " + Updater.Available.Tag : "v" + Updater.Display, L + Wd - 260, fy, 260, 22, 12, Updater.Available != null && Updater.Status == "" ? cAccent : cMuted, false, 2);
         }
         static IntPtr gDc;
         static void DrawCurve(float x, float y, float w, float h)
@@ -432,7 +432,7 @@ namespace AblOverlay
                     Updater.Status = "Checking for updates…"; Repaint();
                     var r = Updater.Check(Cfg.Channel, Cfg.UpdateBranch, out string err); Updater.Status = ""; Repaint();
                     if (err != null) { if (interactive) Win.MessageBoxW(hMain, "Could not check for updates:\n" + err, "abl-not", 0x10); return; }
-                    if (r == null) { if (interactive) Win.MessageBoxW(hMain, "You are up to date (v" + Updater.Current + ", " + (Cfg.Channel == 0 ? "stable" : Cfg.Channel == 1 ? "pre-release" : "branch " + Cfg.UpdateBranch) + " channel).", "abl-not", 0x40); return; }
+                    if (r == null) { if (interactive) Win.MessageBoxW(hMain, "You are up to date (v" + Updater.Display + ", " + (Cfg.Channel == 0 ? "stable" : Cfg.Channel == 1 ? "pre-release" : "branch " + Cfg.UpdateBranch) + " channel)." + (Cfg.Channel == 2 ? "" : "\n\nThis channel follows tagged releases only. For the newest code of a branch (for example prerelease) use Options > Update channel: branch build."), "abl-not", 0x40); return; }
                     if (!interactive) return;   // startup check: the footer shows 'Update available'
                     string notes = (r.Notes ?? "").Trim(); if (notes.Length > 600) notes = notes.Substring(0, 600) + "…";
                     int yes = Win.MessageBoxW(hMain, "Version " + r.Version + (r.Pre && Cfg.Channel != 2 ? " (pre-release)" : "") + " is available (you have " + Updater.Current + ").\n\n" + notes + "\n\nInstall it now? Your settings, photos and presets are kept.", "abl-not update", 0x24);

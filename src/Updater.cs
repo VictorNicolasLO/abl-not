@@ -46,6 +46,7 @@ namespace AblOverlay
             }
         }
         public static string BranchTag(string branch) { return "branch-" + System.Text.RegularExpressions.Regex.Replace(branch ?? "", "[^A-Za-z0-9._-]", "-"); }
+        public static string Display { get { string s = CurrentSha; return Current + (s.Length >= 7 ? " (" + s.Substring(0, 7) + ")" : ""); } }
         public static bool CurrentIsPre { get { return Current.Contains("-"); } }
 
         static HttpClient Http()
