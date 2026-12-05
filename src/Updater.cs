@@ -27,6 +27,8 @@ namespace AblOverlay
         public static string Status = "";       // shown in the main window's footer while working
         public static Release Available;        // set by a successful check when a newer version exists
         public static volatile bool Busy;
+        public static List<string> KnownBranches;      // branch builds found on GitHub (filled in the background)
+        public static string BranchLookupFailed;
 
         public static string Current
         {

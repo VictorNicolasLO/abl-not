@@ -379,7 +379,9 @@ namespace AblOverlay
                         Win.AppendMenuW(menu, 0x800, UIntPtr.Zero, null);
                         Win.AppendMenuW(menu, (uint)(Cfg.Channel == 0 ? 8 : 0), (UIntPtr)(opts.Count + 3), "Update channel: stable releases");
                         Win.AppendMenuW(menu, (uint)(Cfg.Channel == 1 ? 8 : 0), (UIntPtr)(opts.Count + 4), "Update channel: pre-release (beta)");
-                        Win.AppendMenuW(menu, (uint)(Cfg.Channel == 2 ? 8 : 0), (UIntPtr)(opts.Count + 7), Cfg.Channel == 2 ? "Update channel: branch \"" + Cfg.UpdateBranch + "\" (change…)" : "Update channel: branch build… (pick by name)");
+                        var kb = Updater.KnownBranches;
+                        if (kb == null || kb.Count == 0) { Win.AppendMenuW(menu, 1 /*grayed*/, (UIntPtr)(opts.Count + 7), Updater.BranchLookupFailed != null ? "Update channel: branch builds (lookup failed: " + Updater.BranchLookupFailed + ")" : "Update channel: branch builds (looking up, open this menu again)"); RefreshBranches(); }
+                        else for (int bi = 0; bi < kb.Count; bi++) Win.AppendMenuW(menu, (uint)(Cfg.Channel == 2 && Cfg.UpdateBranch == kb[bi] ? 8 : 0), (UIntPtr)(opts.Count + 20 + bi), "Update channel: branch \"" + kb[bi] + "\"");
                         Win.AppendMenuW(menu, (uint)(Cfg.AutoCheckUpdates ? 8 : 0), (UIntPtr)(opts.Count + 5), "Check for updates at start");
                         Win.AppendMenuW(menu, 0, (UIntPtr)(opts.Count + 6), Updater.Available != null ? "Update to " + Updater.Available.Tag + "…" : "Check for updates…");
                         var hh = hits.Find(t => t.Id == id); var pt = new POINT { X = (int)(hh.X * Sc), Y = (int)(hh.Y * Sc) }; ClientToScreen(h, ref pt);
@@ -389,7 +391,7 @@ namespace AblOverlay
                         else if (cmd == opts.Count + 1) ToggleDebug();
                         else if (cmd == opts.Count + 2) { Cfg.Experimental = !Cfg.Experimental; dirty = true; CalibWindow.ExperimentalChanged(); Gui.ChannelWeightsChanged(); }
                         else if (cmd == opts.Count + 3 || cmd == opts.Count + 4) { Cfg.UpdateChannel = cmd - opts.Count - 3; Updater.Available = null; dirty = true; UpdateFlow(false); }
-                        else if (cmd == opts.Count + 7) PickBranch(h);
+                        else if (cmd >= opts.Count + 20 && Updater.KnownBranches != null && cmd - opts.Count - 20 < Updater.KnownBranches.Count) { Cfg.UpdateChannel = 2; Cfg.UpdateBranch = Updater.KnownBranches[cmd - opts.Count - 20]; dirty = true; Updater.Available = null; UpdateFlow(true); }
                         else if (cmd == opts.Count + 5) { Cfg.AutoCheckUpdates = !Cfg.AutoCheckUpdates; dirty = true; }
                         else if (cmd == opts.Count + 6) UpdateFlow(true);
                         break;
@@ -398,30 +400,15 @@ namespace AblOverlay
             InvalidateRect(h, IntPtr.Zero, false);
         }
     
-        static List<string> pendingBranches;
-        // runs on the UI thread (WM_APP + 3)
-        public static void ShowBranchMenu()
+        static bool branchBusy;
+        public static void RefreshBranches()
         {
-            var bs = pendingBranches; if (bs == null || bs.Count == 0) return;
-            IntPtr menu = Win.CreatePopupMenu();
-            for (int i = 0; i < bs.Count; i++) Win.AppendMenuW(menu, (uint)(Cfg.Channel == 2 && Cfg.UpdateBranch == bs[i] ? 8 : 0), (UIntPtr)(i + 1), bs[i]);
-            POINT pt; Win.GetCursorPos(out pt);
-            Win.SetForegroundWindow(hMain);
-            int cmd = Win.TrackPopupMenu(menu, 0x100, pt.X, pt.Y, 0, hMain, IntPtr.Zero); Win.DestroyMenu(menu);
-            if (cmd >= 1 && cmd <= bs.Count) { Cfg.UpdateChannel = 2; Cfg.UpdateBranch = bs[cmd - 1]; Cfg.Save(); Updater.Available = null; UpdateFlow(true); }
-        }
-
-        static void PickBranch(IntPtr h)
-        {
-            Updater.Status = "Looking up branch builds…"; Repaint();
+            if (branchBusy) return; branchBusy = true;
             new System.Threading.Thread(() =>
             {
-                List<string> bs = null; string err = null;
-                try { bs = Updater.Branches(); } catch (Exception e) { err = e.Message; }
-                Updater.Status = ""; Repaint();
-                if (err != null) { Win.MessageBoxW(hMain, "Could not list branch builds:\n" + err, "abl-not", 0x10); return; }
-                if (bs.Count == 0) { Win.MessageBoxW(hMain, "No branch builds are published yet. They appear after a push to a branch is built by CI.", "abl-not", 0x40); return; }
-                pendingBranches = bs; Win.PostMessageW(hMain, WM_APP + 3, IntPtr.Zero, IntPtr.Zero);   // the menu must open on the window's own thread
+                try { Updater.KnownBranches = Updater.Branches(); Updater.BranchLookupFailed = null; }
+                catch (Exception e) { Updater.BranchLookupFailed = e.Message.Length > 60 ? e.Message.Substring(0, 60) : e.Message; Log.Write("Branch lookup failed: " + e.Message); }
+                finally { branchBusy = false; }
             }) { IsBackground = true }.Start();
         }
 

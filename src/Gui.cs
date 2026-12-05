@@ -79,6 +79,7 @@ namespace AblOverlay
         {
             Cfg = cfg;
             if (cfg.AutoCheckUpdates) new System.Threading.Thread(() => { System.Threading.Thread.Sleep(4000); UpdateFlow(false); }) { IsBackground = true }.Start();
+            RefreshBranches();
             var icc = new INITCC { Size = 8, ICC = 0x4 /*BAR*/ | 0x20 /*STANDARD*/ | 0x2 /*LISTVIEW*/ };
             Win.InitCommonControlsEx(ref icc);
             uint dpi = 96; try { dpi = Win.GetDpiForSystem(); } catch { }
@@ -463,7 +464,6 @@ namespace AblOverlay
                     case WM_TRAY:
                         { int ev = Lo(l); if (ev == 0x202 || ev == 0x203) ShowMain(); else if (ev == 0x205) TrayMenu(); return IntPtr.Zero; }
                     case WM_SHOWME: ShowMain(); return IntPtr.Zero;
-                    case WM_APP + 3: ShowBranchMenu(); return IntPtr.Zero;
                 }
             }
             catch (Exception e) { Log.Write("UI error: " + e.Message); }
