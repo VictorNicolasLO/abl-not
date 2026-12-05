@@ -21,10 +21,11 @@ namespace AblOverlay
         [DllImport("gdi32.dll")] static extern bool SetDeviceGammaRamp(IntPtr hDC, ref RAMP ramp);
         [DllImport("gdi32.dll")] static extern bool GetDeviceGammaRamp(IntPtr hDC, ref RAMP ramp);
 
-        readonly IntPtr dc; readonly bool screenDc;
+        readonly IntPtr dc; readonly bool screenDc; readonly string display; bool marked;
 
         public GammaRamp(string display)
         {
+            this.display = display ?? "";
             if (string.IsNullOrEmpty(display)) { dc = GetDC(IntPtr.Zero); screenDc = true; }
             else dc = CreateDC("DISPLAY", display, null, IntPtr.Zero);
             if (dc == IntPtr.Zero) throw new Exception("Could not get a device context for the display.");
@@ -34,6 +35,7 @@ namespace AblOverlay
 
         public bool Apply(ushort[] v)
         {
+            if (!marked) { RampGuard.MarkDirty(display); marked = true; }   // before the first change, so a crash cannot leave it altered unnoticed
             var r = new RAMP { Red = v, Green = v, Blue = v };
             return SetDeviceGammaRamp(dc, ref r);
         }
@@ -48,7 +50,8 @@ namespace AblOverlay
         public void Restore()
         {
             var id = new ushort[256]; for (int i = 0; i < 256; i++) id[i] = (ushort)(i * 257);
-            Apply(id);
+            var rr = new RAMP { Red = id, Green = id, Blue = id };
+            if (SetDeviceGammaRamp(dc, ref rr)) { RampGuard.MarkClean(display); marked = false; }
         }
         public void Dispose() { if (dc != IntPtr.Zero) { if (screenDc) ReleaseDC(IntPtr.Zero, dc); else DeleteDC(dc); } }
     }

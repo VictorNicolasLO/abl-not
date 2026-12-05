@@ -65,6 +65,7 @@ namespace AblOverlay
         public bool StartMinimized { get; set; } = false;
         public bool CloseToTray { get; set; } = true;
         public int HotkeyToggle { get; set; } = 0x79;            // Ctrl+Alt+F10 : overlay on/off
+        public int HotkeyPanic { get; set; } = 0x7B;             // Ctrl+Alt+F12 : restore the display and pause (works in every mode)
         public int HotkeyDebug { get; set; } = 0x7A;             // Ctrl+Alt+F11 : debug display on/off
 
         // --- shader parameters changed by the user (anything missing uses the shader default) ---

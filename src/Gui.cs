@@ -105,6 +105,7 @@ namespace AblOverlay
             BuildControls();
             foreach (var c in legacy) if (c != hLog) Native.ShowWindow(c, 0);
             TrayAdd();
+            try { if (!Native.RegisterHotKey(hMain, 10, 0x2 | 0x1 | 0x4000, (uint)cfg.HotkeyPanic)) Log.Write("Panic hotkey (Ctrl+Alt+F12) is in use by another program."); } catch { }
             Win.SetTimer(hMain, (IntPtr)1, 500, IntPtr.Zero);
 
             if (!startMinimized && !cfg.StartMinimized) { Native.ShowWindow(hMain, 5); Win.SetForegroundWindow(hMain); }
@@ -123,8 +124,20 @@ namespace AblOverlay
             return 0;
         }
 
+        // Panic hotkey: stop the engine, put the display back to a plain ramp
+        static void Panic()
+        {
+            try { Engine.Stop(); } catch { }
+            RampGuard.RestoreNow(Cfg.Display);
+            try { RampGuard.Recover(); } catch { }
+            Log.Write("Panic hotkey: engine stopped, display restored.");
+            TrayTip("abl-not - display restored, engine stopped");
+            Refresh();
+        }
+
         static void Shutdown()
         {
+            try { Native.UnregisterHotKeyW(hMain, 10); } catch { }
             try { if (Engine.PatRunning) Engine.StopPatterns(); Engine.Stop(); } catch { }
             TrayRemove();
             Cfg.Save();
@@ -463,6 +476,7 @@ namespace AblOverlay
                     case WM_DESTROY: Win.PostQuitMessage(0); return IntPtr.Zero;
                     case WM_TRAY:
                         { int ev = Lo(l); if (ev == 0x202 || ev == 0x203) ShowMain(); else if (ev == 0x205) TrayMenu(); return IntPtr.Zero; }
+                    case 0x312: if ((int)w == 10) Panic(); return IntPtr.Zero;   // WM_HOTKEY
                     case WM_SHOWME: ShowMain(); return IntPtr.Zero;
                 }
             }

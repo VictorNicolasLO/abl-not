@@ -32,6 +32,7 @@ namespace AblOverlay
             AppDomain.CurrentDomain.UnhandledException += (s, ev) =>
             {   // leave a trace when a background thread dies (a stack overflow cannot be caught, but anything else can)
                 try { File.AppendAllText(Path.Combine(Path.GetDirectoryName(Paths.ConfigPath) ?? Paths.Base, "crash.log"), DateTime.Now.ToString("s") + "\n" + ev.ExceptionObject + "\n\n"); } catch { }
+                try { RampGuard.Recover(); } catch { }
             };
             if (waitPid > 0) { try { System.Diagnostics.Process.GetProcessById(waitPid).WaitForExit(15000); } catch { } }   // restart after an update: let the old instance finish
             Native.SetProcessDpiAwarenessContext(new IntPtr(-4));
@@ -40,6 +41,7 @@ namespace AblOverlay
             {
                 if (!created) { Gui.ActivateExisting(); return 0; }
                 Updater.CleanOld();
+                try { RampGuard.Recover(); } catch { }
                 var cfg = Config.Load();
                 if (shader != null) cfg.Shader = shader;
                 try { return Gui.Run(cfg, minimized); }
