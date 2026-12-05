@@ -378,7 +378,8 @@ namespace AblOverlay
                         Win.AppendMenuW(menu, (uint)(Cfg.Experimental ? 8 : 0), (UIntPtr)(opts.Count + 2), "Experimental features (colour calibration, channel weights)");
                         Win.AppendMenuW(menu, 0x800, UIntPtr.Zero, null);
                         Win.AppendMenuW(menu, (uint)(Cfg.Channel == 0 ? 8 : 0), (UIntPtr)(opts.Count + 3), "Update channel: stable releases");
-                        Win.AppendMenuW(menu, (uint)(Cfg.Channel == 1 ? 8 : 0), (UIntPtr)(opts.Count + 4), "Update channel: beta (pre-releases too)");
+                        Win.AppendMenuW(menu, (uint)(Cfg.Channel == 1 ? 8 : 0), (UIntPtr)(opts.Count + 4), "Update channel: pre-release (beta)");
+                        Win.AppendMenuW(menu, (uint)(Cfg.Channel == 2 ? 8 : 0), (UIntPtr)(opts.Count + 7), Cfg.Channel == 2 ? "Update channel: branch \"" + Cfg.UpdateBranch + "\" (change…)" : "Update channel: branch build… (pick by name)");
                         Win.AppendMenuW(menu, (uint)(Cfg.AutoCheckUpdates ? 8 : 0), (UIntPtr)(opts.Count + 5), "Check for updates at start");
                         Win.AppendMenuW(menu, 0, (UIntPtr)(opts.Count + 6), Updater.Available != null ? "Update to " + Updater.Available.Tag + "…" : "Check for updates…");
                         var hh = hits.Find(t => t.Id == id); var pt = new POINT { X = (int)(hh.X * Sc), Y = (int)(hh.Y * Sc) }; ClientToScreen(h, ref pt);
@@ -388,6 +389,7 @@ namespace AblOverlay
                         else if (cmd == opts.Count + 1) ToggleDebug();
                         else if (cmd == opts.Count + 2) { Cfg.Experimental = !Cfg.Experimental; dirty = true; CalibWindow.ExperimentalChanged(); Gui.ChannelWeightsChanged(); }
                         else if (cmd == opts.Count + 3 || cmd == opts.Count + 4) { Cfg.UpdateChannel = cmd - opts.Count - 3; Updater.Available = null; dirty = true; UpdateFlow(false); }
+                        else if (cmd == opts.Count + 7) PickBranch(h);
                         else if (cmd == opts.Count + 5) { Cfg.AutoCheckUpdates = !Cfg.AutoCheckUpdates; dirty = true; }
                         else if (cmd == opts.Count + 6) UpdateFlow(true);
                         break;
@@ -396,6 +398,25 @@ namespace AblOverlay
             InvalidateRect(h, IntPtr.Zero, false);
         }
     
+        static void PickBranch(IntPtr h)
+        {
+            Updater.Status = "Looking up branch builds…"; Repaint();
+            new System.Threading.Thread(() =>
+            {
+                List<string> bs = null; string err = null;
+                try { bs = Updater.Branches(); } catch (Exception e) { err = e.Message; }
+                Updater.Status = ""; Repaint();
+                if (err != null) { Win.MessageBoxW(hMain, "Could not list branch builds:\n" + err, "abl-not", 0x10); return; }
+                if (bs.Count == 0) { Win.MessageBoxW(hMain, "No branch builds are published yet. They appear after a push to a branch is built by CI.", "abl-not", 0x40); return; }
+                IntPtr menu = Win.CreatePopupMenu();
+                for (int i = 0; i < bs.Count; i++) Win.AppendMenuW(menu, (uint)(Cfg.Channel == 2 && Cfg.UpdateBranch == bs[i] ? 8 : 0), (UIntPtr)(i + 1), bs[i]);
+                POINT pt; Win.GetCursorPos(out pt);
+                Win.SetForegroundWindow(hMain);
+                int cmd = Win.TrackPopupMenu(menu, 0x100, pt.X, pt.Y, 0, hMain, IntPtr.Zero); Win.DestroyMenu(menu);
+                if (cmd >= 1 && cmd <= bs.Count) { Cfg.UpdateChannel = 2; Cfg.UpdateBranch = bs[cmd - 1]; Cfg.Save(); Updater.Available = null; UpdateFlow(true); }
+            }) { IsBackground = true }.Start();
+        }
+
         public static void Repaint() { try { if (hMain != IntPtr.Zero) InvalidateRect(hMain, IntPtr.Zero, false); } catch { } }
         public static void ExitApp() { Win.PostMessageW(hMain, WM_COMMAND, (IntPtr)M_EXIT, IntPtr.Zero); }
 
@@ -409,12 +430,12 @@ namespace AblOverlay
                 try
                 {
                     Updater.Status = "Checking for updates…"; Repaint();
-                    var r = Updater.Check(Cfg.Channel, out string err); Updater.Status = ""; Repaint();
+                    var r = Updater.Check(Cfg.Channel, Cfg.UpdateBranch, out string err); Updater.Status = ""; Repaint();
                     if (err != null) { if (interactive) Win.MessageBoxW(hMain, "Could not check for updates:\n" + err, "abl-not", 0x10); return; }
-                    if (r == null) { if (interactive) Win.MessageBoxW(hMain, "You are up to date (v" + Updater.Current + ", " + (Cfg.Channel == 0 ? "stable" : "beta") + " channel).", "abl-not", 0x40); return; }
+                    if (r == null) { if (interactive) Win.MessageBoxW(hMain, "You are up to date (v" + Updater.Current + ", " + (Cfg.Channel == 0 ? "stable" : Cfg.Channel == 1 ? "pre-release" : "branch " + Cfg.UpdateBranch) + " channel).", "abl-not", 0x40); return; }
                     if (!interactive) return;   // startup check: the footer shows 'Update available'
                     string notes = (r.Notes ?? "").Trim(); if (notes.Length > 600) notes = notes.Substring(0, 600) + "…";
-                    int yes = Win.MessageBoxW(hMain, "Version " + r.Version + (r.Pre ? " (beta)" : "") + " is available (you have " + Updater.Current + ").\n\n" + notes + "\n\nInstall it now? Your settings, photos and presets are kept.", "abl-not update", 0x24);
+                    int yes = Win.MessageBoxW(hMain, "Version " + r.Version + (r.Pre && Cfg.Channel != 2 ? " (pre-release)" : "") + " is available (you have " + Updater.Current + ").\n\n" + notes + "\n\nInstall it now? Your settings, photos and presets are kept.", "abl-not update", 0x24);
                     if (yes != 6) return;
                     try { Updater.Install(r); }
                     catch (Exception e) { Updater.Status = ""; Repaint(); Log.Write("Update failed: " + e); Win.MessageBoxW(hMain, "The update failed, nothing was changed:\n" + e.Message + (Paths.Base.Contains("Program Files") ? "\n\nThe app is in a protected folder: move it somewhere you can write (e.g. Documents) or run it as administrator." : ""), "abl-not", 0x10); return; }

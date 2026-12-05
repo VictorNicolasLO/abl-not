@@ -50,8 +50,9 @@ namespace AblOverlay
         public double AdaptiveBudgetPct { get; set; } = 0.5;   // error budget method: split until the estimated interpolation error of every gap is below this
         public int AdaptiveMaxPoints { get; set; } = 60;
         public int UpdateChannel { get; set; } = -1;          // 0 = stable releases only, 1 = also betas, -1 = not chosen yet (follows the installed version)
+        public string UpdateBranch { get; set; } = "";          // used when UpdateChannel = 2: follow the CI build of this branch
         public bool AutoCheckUpdates { get; set; } = true;     // look for a new version at start (only checks, never installs by itself)
-        [System.Text.Json.Serialization.JsonIgnore] public int Channel { get { return UpdateChannel >= 0 ? UpdateChannel : (Updater.CurrentIsPre ? 1 : 0); } }
+        [System.Text.Json.Serialization.JsonIgnore] public int Channel { get { return UpdateChannel == 2 && string.IsNullOrEmpty(UpdateBranch) ? 1 : UpdateChannel >= 0 ? UpdateChannel : (Updater.CurrentIsPre ? 1 : 0); } }
         public bool Experimental { get; set; } = false;      // shows the experimental settings (colour test patterns, channel power weights); off = hidden and not applied
         public int PatternColor { get; set; } = 0;   // 0 white, 1 red, 2 green, 3 blue
         public string VerifyWindows { get; set; } = "";                          // "" = automatic subset of the profile windows

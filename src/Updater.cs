@@ -22,7 +22,7 @@ namespace AblOverlay
 #else
         const string AssetName = "abl-not-win-x64.zip";
 #endif
-        public class Release { public string Tag, Version, Notes, Url, Sha256; public bool Pre; public long Size; }
+        public class Release { public string Tag, Version, Notes, Url, Sha256, Sha; public bool Pre; public long Size; }
 
         public static string Status = "";       // shown in the main window's footer while working
         public static Release Available;        // set by a successful check when a newer version exists
@@ -37,6 +37,15 @@ namespace AblOverlay
                 int plus = v.IndexOf('+'); return plus >= 0 ? v.Substring(0, plus) : v;
             }
         }
+        public static string CurrentSha
+        {
+            get
+            {
+                var a = (AssemblyInformationalVersionAttribute)Attribute.GetCustomAttribute(Assembly.GetExecutingAssembly(), typeof(AssemblyInformationalVersionAttribute));
+                string v = a != null ? a.InformationalVersion : ""; int plus = v.IndexOf('+'); return plus >= 0 ? v.Substring(plus + 1) : "";
+            }
+        }
+        public static string BranchTag(string branch) { return "branch-" + System.Text.RegularExpressions.Regex.Replace(branch ?? "", "[^A-Za-z0-9._-]", "-"); }
         public static bool CurrentIsPre { get { return Current.Contains("-"); } }
 
         static HttpClient Http()
@@ -72,6 +81,56 @@ namespace AblOverlay
             pre = p.Length == 0 ? new string[0] : p.Split('.');
         }
 
+        static Release FromElement(JsonElement r)
+        {
+            bool pre = r.TryGetProperty("prerelease", out var pr) && pr.GetBoolean();
+            string tag = r.GetProperty("tag_name").GetString();
+            string body = r.TryGetProperty("body", out var bd) && bd.ValueKind == JsonValueKind.String ? bd.GetString() : "";
+            foreach (var a in r.GetProperty("assets").EnumerateArray())
+                if (string.Equals(a.GetProperty("name").GetString(), AssetName, StringComparison.OrdinalIgnoreCase))
+                {
+                    string dg = a.TryGetProperty("digest", out var dd) && dd.ValueKind == JsonValueKind.String ? dd.GetString() : null;
+                    var rel = new Release { Tag = tag, Version = tag.TrimStart('v', 'V'), Pre = pre, Url = a.GetProperty("browser_download_url").GetString(), Size = a.GetProperty("size").GetInt64(),
+                        Sha256 = dg != null && dg.StartsWith("sha256:") ? dg.Substring(7) : null, Notes = body };
+                    var m = System.Text.RegularExpressions.Regex.Match(body ?? "", "sha:([0-9a-f]{7,40})");
+                    if (m.Success) rel.Sha = m.Groups[1].Value;
+                    return rel;
+                }
+            return null;
+        }
+
+        // Branch builds published by CI (release tag branch-<name>); returns the branch names that have one
+        public static List<string> Branches()
+        {
+            var l = new List<string>();
+            using (var h = Http())
+            {
+                string json = h.GetStringAsync("https://api.github.com/repos/" + Repo + "/releases?per_page=60").GetAwaiter().GetResult();
+                using (var doc = JsonDocument.Parse(json))
+                    foreach (var r in doc.RootElement.EnumerateArray())
+                    {
+                        string tag = r.GetProperty("tag_name").GetString();
+                        if (tag.StartsWith("branch-") && FromElement(r) != null) l.Add(tag.Substring(7));
+                    }
+            }
+            return l;
+        }
+
+        // Newest build of a branch (tag branch-<name>); "newer" means a different commit than the running one
+        public static Release LatestBranch(string branch)
+        {
+            using (var h = Http())
+            {
+                string json = h.GetStringAsync("https://api.github.com/repos/" + Repo + "/releases/tags/" + BranchTag(branch)).GetAwaiter().GetResult();
+                using (var doc = JsonDocument.Parse(json))
+                {
+                    var rel = FromElement(doc.RootElement);
+                    if (rel != null) rel.Version = branch + (rel.Sha != null ? "@" + rel.Sha.Substring(0, 7) : "");
+                    return rel;
+                }
+            }
+        }
+
         // Newest release on the channel (blocking, call from a worker thread). null = none found.
         public static Release Latest(int channel)
         {
@@ -104,12 +163,19 @@ namespace AblOverlay
         }
 
         // Check and remember the result. Returns the newer release, or null when up to date (err set when the check failed).
-        public static Release Check(int channel, out string err)
+        public static Release Check(int channel, string branch, out string err)
         {
             err = null;
             try
             {
-                var r = Latest(channel);
+                Release r;
+                if (channel == 2)
+                {
+                    r = LatestBranch(branch);
+                    Available = r != null && r.Sha != null && !(CurrentSha.Length >= 7 && r.Sha.StartsWith(CurrentSha.Substring(0, 7), StringComparison.OrdinalIgnoreCase)) ? r : null;
+                    return Available;
+                }
+                r = Latest(channel);
                 Available = r != null && Compare(r.Version, Current) > 0 ? r : null;
                 return Available;
             }
