@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 namespace AblOverlay
 {
@@ -109,8 +110,40 @@ namespace AblOverlay
                 finally { try { System.IO.Directory.Delete(tmp, true); } catch { } }
             }
 
+            VideoTests();
+
             Console.WriteLine(fails == 0 ? "ALL PASSED" : fails + " FAILED");
             return fails == 0 ? 0 : 1;
+        }
+
+        static void VideoTests()
+        {
+            var sc = VideoScript.Build(1000);
+            var o = new VideoSynth.Opt();
+            var fr = VideoSynth.Make(sc, o, out double coarse);
+            var r = VideoAnalyzer.Analyze(sc, fr, coarse);
+            Check(r.Error.Length == 0, "video: analysis runs (" + r.Error + ")");
+            if (r.Error.Length == 0)
+            {
+                double lagErr = Math.Abs(r.ClockOffset - o.ClockOff);
+                Check(lagErr < 0.005, "video: clock offset within 5 ms (" + (lagErr * 1000).ToString("0.0") + " ms)");
+                double worst = 0;
+                foreach (var p in r.Profile.Points) worst = Math.Max(worst, Math.Abs(p.Nits - VideoSynth.PanelLimit(p.Pct, o.Peak)) / VideoSynth.PanelLimit(p.Pct, o.Peak));
+                Check(worst < 0.03, "video: profile within 3 % (worst " + (worst * 100).ToString("0.0") + " %)");
+                Check(Math.Abs(r.TauAttack - o.TauAtt) / o.TauAtt < 0.25, "video: attack time " + r.TauAttack.ToString("0.00") + " s (true " + o.TauAtt + ")");
+                Check(Math.Abs(r.TauRelease - o.TauRel) / o.TauRel < 0.25, "video: release time " + r.TauRelease.ToString("0.00") + " s (true " + o.TauRel + ")");
+                double wd = 0; for (int c = 0; c < 3; c++) wd = Math.Max(wd, Math.Abs(r.Channels.Weights[c] - o.W[c]));
+                Check(wd < 0.05, "video: channel weights within 0.05 (" + string.Join("/", r.Channels.Weights.Select(x => x.ToString("0.00"))) + ")");
+            }
+            var o2 = new VideoSynth.Opt { NoSync = true, Seed = 2 };
+            var r2 = VideoAnalyzer.Analyze(sc, VideoSynth.Make(sc, o2, out double c2), c2);
+            Check(r2.Error.Contains("sync"), "video: missing sync flashes are reported (" + r2.Error + ")");
+            var o3 = new VideoSynth.Opt { Seed = 3, ClockOff = -0.05, Drift = 700e-6 };
+            var r3 = VideoAnalyzer.Analyze(sc, VideoSynth.Make(sc, o3, out double c3), c3);
+            Check(r3.Error.Contains("drift"), "video: clock drift is rejected (" + r3.Error + ")");
+            var o4 = new VideoSynth.Opt { Seed = 4, Clip = true };
+            var r4 = VideoAnalyzer.Analyze(sc, VideoSynth.Make(sc, o4, out double c4), c4);
+            Check(r4.Notes.Exists(n => n.Contains("clipped")), "video: clipping is flagged");
         }
     }
 }
