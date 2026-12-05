@@ -85,6 +85,11 @@ uniform float TauPeakRelease < ui_category = "Hybrid"; ui_label = "Peak release 
 uniform float TauUp   < ui_category = "Temporal"; ui_label = "Attack time, scene gets brighter (s per 4x change)"; ui_type = "slider"; ui_min = 0.0; ui_max = 3.0; > = 0.25;
 uniform float TauDown < ui_category = "Temporal"; ui_label = "Release time, scene gets darker (s per 4x change)";  ui_type = "slider"; ui_min = 0.0;  ui_max = 8.0; > = 1.5;
 uniform bool LinearFollow < ui_category = "Temporal"; ui_label = "Linear follower (constant speed)"; ui_tooltip = "On: the applied allowed peak follows its target like one slider following another, at a constant speed (in brightness stops). The times below are the seconds a 4x (2 stop) change takes, so a change twice as big takes twice as long. Off: the old exponential smoothing (fast start, slow tail)."; > = true;
+uniform bool AntiFlicker < ui_category = "Anti-flicker"; ui_label = "Anti-flicker"; ui_tooltip = "Normal operation uses the attack/release times above. When the allowed peak keeps swinging up and down by big steps (flashes, strobes), the rise back up is slowed (linear) so the picture stops pumping. A drop in the allowed peak is never slowed. Needs the linear follower."; > = false;
+uniform float FlickerSwing < ui_category = "Anti-flicker"; ui_label = "Minimum swing (stops)"; ui_tooltip = "A change of the allowed peak smaller than this is not counted as a flicker step. 1 stop = a factor of 2."; ui_type = "slider"; ui_min = 0.2; ui_max = 3.0; > = 0.8;
+uniform float FlickerCount < ui_category = "Anti-flicker"; ui_label = "Steps needed"; ui_tooltip = "How many up/down steps inside the window switch the damping on."; ui_type = "slider"; ui_min = 2.0; ui_max = 12.0; > = 4.0;
+uniform float FlickerWindow < ui_category = "Anti-flicker"; ui_label = "Detection window / calm time (s)"; ui_tooltip = "The steps must happen within about this time; the damping also ends after about this long without steps."; ui_type = "slider"; ui_min = 0.3; ui_max = 5.0; > = 1.5;
+uniform float FlickerRelease < ui_category = "Anti-flicker"; ui_label = "Damped release time (s per 4x change)"; ui_tooltip = "While damped, the allowed peak rises back at this constant speed (never faster than the normal release)."; ui_type = "slider"; ui_min = 0.0; ui_max = 8.0; > = 2.0;
 
 uniform bool Debug < ui_label = "Debug bars"; > = true;
 
@@ -95,6 +100,10 @@ sampler2D sDownHC   { Texture = texDownHC; MinFilter = LINEAR; MagFilter = LINEA
 texture2D texStateHC { Width = 1; Height = 1; Format = RGBA32F; };
 sampler2D sStateHC   { Texture = texStateHC; MinFilter = POINT; MagFilter = POINT; MipFilter = POINT; };
 texture2D texCurveLikeHC { Width = 1; Height = 1; Format = RGBA32F; };
+texture2D texFlkHC { Width = 1; Height = 1; Format = RGBA32F; };
+sampler2D sFlkHC { Texture = texFlkHC; MinFilter = POINT; MagFilter = POINT; MipFilter = POINT; };
+texture2D texFlkPrevHC { Width = 1; Height = 1; Format = RGBA32F; };
+sampler2D sFlkPrevHC { Texture = texFlkPrevHC; MinFilter = POINT; MagFilter = POINT; MipFilter = POINT; };
 texture2D texFolPrevHC { Width = 1; Height = 1; Format = RGBA32F; };
 sampler2D sFolPrevHC { Texture = texFolPrevHC; MinFilter = POINT; MagFilter = POINT; MipFilter = POINT; };
 sampler2D sCurveLikeHC   { Texture = texCurveLikeHC; MinFilter = POINT; MagFilter = POINT; MipFilter = POINT; };
@@ -479,6 +488,37 @@ float4 PS_Smooth(float4 vpos : SV_Position, float2 uv : TEXCOORD) : SV_Target
     return r;
 }
 
+// flicker detector: counts big up/down steps of the (raw) allowed peak; x = damped (0/1), y = pivot (log), z = direction, w = score
+float4 PS_Flicker(float4 vpos : SV_Position, float2 uv : TEXCOORD) : SV_Target
+{
+    float4 f = tex2Dlod(sFlkPrevHC, float4(0.5, 0.5, 0, 0));
+    if (!AntiFlicker || !LinearFollow) return float4(0.0, 0.0, 0.0, 0.0);
+    float lt = log(max(GetCurveLike(tex2Dlod(sStateHC, float4(0.5, 0.5, 0, 0))), 1.0));
+    float dt = frametime * 0.001;
+    float swing = FlickerSwing * 0.6931472;
+    float pivot = f.y, dir = f.z, score = max(0.0, f.w - dt * FlickerCount / max(FlickerWindow, 0.05));
+    if (dir == 0.0) { pivot = lt; dir = 1.0; }
+    else if (dir > 0.0)
+    {
+        if (lt > pivot) pivot = lt;
+        else if (pivot - lt >= swing) { score += 1.0; dir = -1.0; pivot = lt; }
+    }
+    else
+    {
+        if (lt < pivot) pivot = lt;
+        else if (lt - pivot >= swing) { score += 1.0; dir = 1.0; pivot = lt; }
+    }
+    float damped = f.x;
+    if (score >= FlickerCount) damped = 1.0;
+    else if (score <= 0.5) damped = 0.0;
+    return float4(damped, pivot, dir, score);
+}
+
+float4 PS_CopyFlk(float4 vpos : SV_Position, float2 uv : TEXCOORD) : SV_Target
+{
+    return tex2Dlod(sFlkHC, float4(0.5, 0.5, 0, 0));
+}
+
 // the allowed peak (profile lookup) is evaluated once per frame here, not per output pixel
 float4 PS_CurveLike(float4 vpos : SV_Position, float2 uv : TEXCOORD) : SV_Target
 {
@@ -496,14 +536,17 @@ float4 PS_CurveLike(float4 vpos : SV_Position, float2 uv : TEXCOORD) : SV_Target
     float dt   = frametime * 0.001;
     float LN4  = 1.3862944;
     float lt   = log(max(ct, 1.0)), ls = log(max(fp.x, 1.0));
-    float tau  = (lt < ls) ? TauUp : TauDown;            // allowed peak falling = scene got brighter
+    float damped = tex2Dlod(sFlkHC, float4(0.5, 0.5, 0, 0)).x;
+    float tauDn = damped > 0.5 ? max(TauDown, FlickerRelease) : TauDown;   // anti-flicker: slower rise only
+    float tau  = (lt < ls) ? TauUp : tauDn;              // allowed peak falling = scene got brighter
     float stp  = (tau <= 0.0) ? 1e4 : LN4 * dt / tau;
     float cs   = exp(ls + clamp(lt - ls, -stp, stp));
 
     // peak: instant rise, constant-speed fall
     float pk = st.w;
     float lp = log(max(pk, 1.0)), lq = log(max(fp.y, 1.0));
-    float stpP = (TauPeakRelease <= 0.0) ? 1e4 : LN4 * dt / TauPeakRelease;
+    float tauPk = damped > 0.5 ? max(TauPeakRelease, FlickerRelease) : TauPeakRelease;
+    float stpP = (tauPk <= 0.0) ? 1e4 : LN4 * dt / tauPk;
     float ps = (pk >= fp.y) ? pk : exp(lq + clamp(lp - lq, -stpP, 0.0));
     return float4(cs, ps, 0.0, 1.0);
 }
@@ -608,8 +651,10 @@ technique ABL_HybridClassic
 {
     pass Down   { VertexShader = PostProcessVS; PixelShader = PS_Down;   RenderTarget = texDownHC; }
     pass Smooth { VertexShader = PostProcessVS; PixelShader = PS_Smooth; RenderTarget = texStateHC; }
+    pass Flicker { VertexShader = PostProcessVS; PixelShader = PS_Flicker; RenderTarget = texFlkHC; }
     pass CurveLike { VertexShader = PostProcessVS; PixelShader = PS_CurveLike; RenderTarget = texCurveLikeHC; }
     pass CopyFol { VertexShader = PostProcessVS; PixelShader = PS_CopyFol; RenderTarget = texFolPrevHC; }
+    pass CopyFlk { VertexShader = PostProcessVS; PixelShader = PS_CopyFlk; RenderTarget = texFlkPrevHC; }
     pass Copy   { VertexShader = PostProcessVS; PixelShader = PS_Copy;   RenderTarget = texPrevHC; }
     pass Apply  { VertexShader = PostProcessVS; PixelShader = PS_Apply; }
 }

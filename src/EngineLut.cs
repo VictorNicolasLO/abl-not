@@ -116,7 +116,7 @@ float2 main(float4 pos : SV_Position) : SV_Target
                 byte* info = stackalloc byte[64];
                 float* grid = stackalloc float[4096]; float* gridMax = stackalloc float[4096];
                 int head = 0, tail = 0, count = 0;
-                bool haveSmooth = false; double sMean = 0, sPeak = 0, sF1 = 0, sF2 = 0, lastT = 0, rMean = 0, rPeak = 0, rF1 = 0, rF2 = 0, sPkc = 0, rPkc = 0, lastPkc = -1, fT = -1, fPk = -1;
+                bool haveSmooth = false; double sMean = 0, sPeak = 0, sF1 = 0, sF2 = 0, lastT = 0, rMean = 0, rPeak = 0, rF1 = 0, rF2 = 0, sPkc = 0, rPkc = 0, lastPkc = -1, fT = -1, fPk = -1, flkPivot = 0, flkDir = 0, flkScore = 0; bool flkDamped = false;
                 double target = model.DisplayPeak, lastApplied = -1, lastSetT = -1e9, lastCheckT = 0, fpsT = 0; int measures = 0, updates = 0; bool warned = false;
                 string result = "stop";
 
@@ -207,6 +207,19 @@ float2 main(float4 pos : SV_Position) : SV_Target
                             else
                             {
                                 double ln4 = 1.3862944, lt = Math.Log(Math.Max(tRaw, 1.0)), ls = Math.Log(Math.Max(fT, 1.0));
+                                bool af = lutP.TryGetValue("AntiFlicker", out double afv) && afv > 0.5;
+                                double fRel = lutP.TryGetValue("FlickerRelease", out double fr) ? fr : 2;
+                                if (af)
+                                {   // counts big up/down steps of the raw allowed peak; while damped only the rise back is slowed
+                                    double fs = (lutP.TryGetValue("FlickerSwing", out double fsw) ? fsw : 0.8) * 0.6931472, fc = lutP.TryGetValue("FlickerCount", out double fcn) ? fcn : 4, fw = Math.Max(lutP.TryGetValue("FlickerWindow", out double fwn) ? fwn : 1.5, 0.05);
+                                    flkScore = Math.Max(0, flkScore - dt * fc / fw);
+                                    if (flkDir == 0) { flkPivot = lt; flkDir = 1; }
+                                    else if (flkDir > 0) { if (lt > flkPivot) flkPivot = lt; else if (flkPivot - lt >= fs) { flkScore += 1; flkDir = -1; flkPivot = lt; } }
+                                    else { if (lt < flkPivot) flkPivot = lt; else if (lt - flkPivot >= fs) { flkScore += 1; flkDir = 1; flkPivot = lt; } }
+                                    if (flkScore >= fc) flkDamped = true; else if (flkScore <= 0.5) flkDamped = false;
+                                }
+                                else { flkDamped = false; flkScore = 0; flkDir = 0; }
+                                if (flkDamped) { tauD = Math.Max(tauD, fRel); tauR = Math.Max(tauR, fRel); }
                                 double tau = lt < ls ? tauU : tauD, stp = tau <= 0 ? 1e4 : ln4 * dt / tau;
                                 fT = Math.Exp(ls + Math.Max(-stp, Math.Min(stp, lt - ls)));
                                 if (rPkc >= fPk || tauR <= 0) fPk = rPkc;

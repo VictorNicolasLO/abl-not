@@ -49,3 +49,7 @@ The profile functions only use `ABL_N` and the lists, so the block can hold any 
 ## Linear follower (Hybrid shaders and LUT mode)
 
 Attack, release and the hybrid peak release now work like one slider following another at a constant speed, instead of an exponential (fast start, slow tail). The measurement is used raw; the allowed peak (`curve_like`) follows its target at constant speed in log brightness. The times are the seconds a 4x (2 stop) change takes, so a change twice as big takes twice as long. The peak rises instantly and falls at constant speed over `Peak release time`. 0 s is instant. The `Linear follower` checkbox turns this off to get the old exponential behaviour.
+
+## Anti-flicker (Hybrid shaders and LUT mode, off by default)
+
+Normal operation uses your attack/release times (set them to 0 for fully immediate). With **Anti-flicker** on, the allowed peak is watched for big up/down steps (at least *Minimum swing* stops each). When *Steps needed* of them happen within about *Detection window*, the damping switches on: a drop of the allowed peak (scene gets brighter) is still followed at the normal attack, but the rise back up (and the hybrid peak release) goes at the constant speed *Damped release time*, never faster than the normal release. It switches off after about one window without steps. Needs the linear follower.

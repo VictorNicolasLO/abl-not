@@ -216,6 +216,11 @@ namespace AblOverlay
             add("Thr1", "Area threshold 1 (nits)", "Window estimation", "float", 250, 50, 2000, null);
             add("Thr2", "Area threshold 2 (nits)", "Window estimation", "float", 500, 50, 3000, null);
             add("LinearFollow", "Linear follower (constant speed; off = exponential)", "Temporal", "bool", 1, 0, 1, null);
+            add("AntiFlicker", "Anti-flicker (slow the rise back after repeated big swings)", "Anti-flicker", "bool", 0, 0, 1, null);
+            add("FlickerSwing", "Minimum swing (stops)", "Anti-flicker", "float", 0.8, 0.2, 3, null);
+            add("FlickerCount", "Steps needed", "Anti-flicker", "float", 4, 2, 12, null);
+            add("FlickerWindow", "Detection window / calm time (s)", "Anti-flicker", "float", 1.5, 0.3, 5, null);
+            add("FlickerRelease", "Damped release time (s per 4x change)", "Anti-flicker", "float", 2, 0, 8, null);
             add("TauUp", "Attack time, scene gets brighter (s per 4x change)", "Temporal", "float", 0, 0, 3, null);
             add("TauDown", "Release time, scene gets darker (s per 4x change)", "Temporal", "float", 0, 0, 5, null);
             add("LutSyncReadback", "Wait for each measurement (lowest latency)", "LUT", "bool", 1, 0, 1, null);
