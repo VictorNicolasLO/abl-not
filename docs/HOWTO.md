@@ -15,6 +15,9 @@
 ## 3. Calibrate (recommended)
 Calibrate... > use the phone app ("abl-not calibration") to photograph test windows. Adaptive mode picks the windows for you. The result is your profile (peak nits for each window size) and it is what makes the lift precise.
 
+### Video run (experimental)
+Same setup as a normal calibration (phone on a stand, dark room, compensation OFF, test patterns running, phone paired). In the phone app press **Video run**. It sets the exposure, finds the window, then records the whole script (about 6 minutes) without touching anything. When it says the PC analysed the run, open Calibrate..., pick the newest folder and press Analyze. Notes tell you about problems (clipping, drift, sync not found). Needs a phone that streams RAW frames; if it records fewer than 100 frames, use the normal measurement.
+
 ## 4. Settings that matter for flicker and precision
 Open the parameters (LUT live view or the shader parameters):
 - **Estimate on the displayed image: solved** (`OutputFeedback`): off by default. Set it to 1 to try the solved feedback; if it looks worse, put it back to 0.

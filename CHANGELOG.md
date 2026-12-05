@@ -11,6 +11,9 @@ Focus: a more precise ABL estimate (less flicker without long fades), easier use
 - **Scene-cut detector** (LUT mode, off by default): tells real cuts (picture structure changes) from flashes and fades, and can snap or speed up the transition.
 - **Measurements per second** (LUT mode): 1 to 2 per second is enough with long attack / release times and uses almost no resources.
 
+### Video calibration (experimental, untested on real hardware)
+- New **Video run** button in the phone app: the PC plays a timed script of about 6 minutes (sync flashes, grey steps, a white window growing from 0.5 % to 100 % at peak, 500 and 200 nits, three 2 % to 100 % switches for the ABL timing, then blue, red and green sweeps) while the phone films the screen with locked exposure and sends one RAW value per frame. The PC aligns the clocks with the flashes, finds the settled brightness of every window, the ABL attack / release time constants and the channel weights, and the result opens in Calibrate... like a normal run (no anchor needed). The analysis is covered by synthetic self-tests; the phone side is only built by CI so far.
+
 ### Easier to use
 - **Per-game rules**: Options > "Add the last program in front", then click the rule to choose: shader overlay, LUT mode, pause abl-not, or stabilise (flat profile, ABL never engages). Applied about 3 s after the program is in front.
 - **ReShade helper**: for games that already use ReShade, copies the shader with your calibrated profile and a preset into the game's `reshade-shaders\Shaders\abl-not` folder (and removes exactly those files again). The game keeps its own G-Sync and gets no overlay and no added latency.

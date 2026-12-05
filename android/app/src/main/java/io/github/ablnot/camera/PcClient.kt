@@ -52,4 +52,25 @@ class PcClient(private val base: String, private val code: String = "") {
         }
         read(c)
     }
+
+    /** Video calibration: the script the PC will play (the last step gives the length). */
+    fun script(): JSONObject = read(open("/script", "GET"))
+
+    /** PC pattern clock in nanoseconds. */
+    fun clock(): Long = read(open("/clock", "GET")).getLong("pc")
+
+    /** Starts the script on the PC (it begins 3 s later). */
+    fun play(): JSONObject = cmd("play")
+
+    /** Uploads the per-frame table of a video run; the PC analyses it and answers with its notes. */
+    fun uploadStream(csv: ByteArray, pcMinusPhoneNs: Long): JSONObject {
+        val c = open("/stream", "POST")
+        c.doOutput = true
+        c.readTimeout = 120000
+        c.setFixedLengthStreamingMode(csv.size)
+        c.setRequestProperty("Content-Type", "text/csv")
+        c.setRequestProperty("X-PcMinusPhoneNs", pcMinusPhoneNs.toString())
+        c.outputStream.use { it.write(csv) }
+        return read(c)
+    }
 }

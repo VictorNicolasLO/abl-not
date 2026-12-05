@@ -38,6 +38,7 @@ class MainActivity : Activity() {
     private lateinit var settleEdit: EditText
     private lateinit var lockBtn: Button
     private lateinit var startBtn: Button
+    private lateinit var videoBtn: Button
     private lateinit var ring: ProgressRing
     private lateinit var card: LinearLayout
     private lateinit var cardTitle: TextView
@@ -164,6 +165,9 @@ class MainActivity : Activity() {
         startBtn = Button(this); startBtn.text = "2. Start measurement"; styleButton(startBtn, true)
         startBtn.setOnClickListener { if (worker?.isAlive == true) stopReq = true else startMeasurement() }
         side.addView(startBtn, lp(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0f, 8))
+        videoBtn = Button(this); videoBtn.text = "Video run (new)"; styleButton(videoBtn, false)
+        videoBtn.setOnClickListener { if (worker?.isAlive == true) stopReq = true else startVideo() }
+        side.addView(videoBtn, lp(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0f, 4))
         status = TextView(this); status.text = "Open Calibrate... in abl-not and start the test patterns on the PC: it shows the address and a 4-digit code. This app finds the PC by itself; type the code, aim at the centre of the screen."
         status.gravity = Gravity.TOP; status.textSize = 13f; status.setTextColor(cMuted)
         val sv = android.widget.ScrollView(this); sv.addView(status)
@@ -301,6 +305,67 @@ class MainActivity : Activity() {
             catch (e: Exception) { say("Error: ${e.message}") }
             finally { try { client.cmd("black") } catch (_: Exception) {}; runOnUiThread { startBtn.text = "2. Start measurement"; for (v in setupViews) v.visibility = View.VISIBLE; card.visibility = View.GONE } }
         }.also { it.start() }
+    }
+
+    /** Video calibration: the PC plays a timed script (about 5 minutes); the phone films it with locked exposure and uploads one value per frame. */
+    private fun startVideo() {
+        val r = rig ?: return say("Camera not ready.")
+        val addr = pcAddr()
+        if (addr.isEmpty()) return say("Tap Find PC first (the test patterns must be running on the PC).")
+        val client = pcClient()
+        if (codeEdit.text.toString().trim().length < 4) return say("Enter the 4-digit code shown on the PC.")
+        if (!locked) { r.lockManual(); locked = true; runOnUiThread { lockBtn.text = "Unlock (auto focus)" } }
+        prefs.edit().putString("ip", addr).putString("code", codeEdit.text.toString().trim()).apply()
+        stopReq = false
+        videoBtn.text = "Stop"; startBtn.isEnabled = false
+        worker = Thread {
+            try { videoRun(r, client) }
+            catch (e: Exception) { say("Video run error: ${e.message}") }
+            finally { try { client.cmd("black") } catch (_: Exception) {}; runOnUiThread { videoBtn.text = "Video run (new)"; startBtn.isEnabled = true } }
+        }.also { it.start() }
+    }
+
+    private fun videoRun(r: CameraRig, pc: PcClient) {
+        say("Video run: showing a small bright window to set the exposure. Keep the phone still, on a stand, aimed at the centre of the screen.")
+        pc.show(2.0)
+        Thread.sleep(2500)
+        // exposure: the brightest window at about 45 % of the sensor range, lowest ISO
+        var exp = snap(4_000_000L, r); val iso = r.minIso
+        for (k in 0 until 5) {
+            if (stopReq) return
+            val sh = r.capture(exp, iso, false) ?: return say("The camera did not deliver a frame.")
+            val f = sh.peakFrac
+            if (f > 0.40 && f < 0.50) break
+            exp = snap(if (f < 0.002) exp * 8 else (exp * (0.45 / f)).toLong().coerceAtLeast(1), r)
+        }
+        val roi = r.locateWindow(exp, iso) ?: return say("Could not find the bright window. Aim the camera at the screen centre and make the room dark.")
+        say("Exposure ${exp / 1000} us, ISO $iso. Window found. Syncing clocks with the PC...")
+        // phone clock <-> PC clock: the quickest of 10 round trips
+        var bestRtt = Long.MAX_VALUE; var d = 0L
+        for (k in 0 until 10) {
+            val t0 = android.os.SystemClock.elapsedRealtimeNanos(); val pcNs = pc.clock(); val t1 = android.os.SystemClock.elapsedRealtimeNanos()
+            if (t1 - t0 < bestRtt) { bestRtt = t1 - t0; d = pcNs - (t0 + t1) / 2 }
+        }
+        val steps = pc.script().getJSONArray("steps")
+        val last = steps.getJSONObject(steps.length() - 1)
+        val total = last.getDouble("t") + last.getDouble("dur")
+        val dur = total + 3.0 + 3.0
+        say("Recording ${total.toInt()} s of test patterns. Do not touch the phone or the screen. Stops when it is finished.")
+        val t00 = System.nanoTime()
+        val tick = Thread { while (!stopReq && System.nanoTime() - t00 < (dur * 1e9).toLong()) { say("Video run: ${((System.nanoTime() - t00) / 1e9).toInt()} / ${dur.toInt()} s. Do not touch the phone or the screen."); Thread.sleep(2000) } }
+        tick.start()
+        val frames = r.record(dur, exp, iso, roi, { try { pc.play() } catch (_: Exception) {} }, { stopReq })
+        if (stopReq) { try { pc.cmd("stopvideo") } catch (_: Exception) {}; return say("Stopped.") }
+        if (frames.size < 100) return say("Only ${frames.size} frames were recorded. This phone may not deliver RAW video; use the normal measurement.")
+        val sb = StringBuilder()
+        for (f in frames) sb.append(f.tNs).append(',').append(f.expNs).append(',').append(f.iso).append(',')
+            .append(String.format(Locale.US, "%.2f,%.2f,%.2f,%.4f", f.r, f.g, f.b, f.sat)).append('\n')
+        say("${frames.size} frames recorded (${String.format(Locale.US, "%.1f", frames.size / dur)} per second). Sending to the PC...")
+        val resp = pc.uploadStream(sb.toString().toByteArray(Charsets.US_ASCII), d)
+        val notes = resp.optJSONArray("notes"); val nt = StringBuilder()
+        if (notes != null) for (i in 0 until notes.length()) nt.append("- ").append(notes.getString(i)).append('\n')
+        if (resp.optBoolean("ok")) say("Done. The PC analysed the run:\n$nt\nIn abl-not: Calibrate... > pick the newest folder > Analyze.")
+        else say("The PC could not use this run: ${resp.optString("error")}\n$nt")
     }
 
     private fun measure(r: CameraRig, pc: PcClient, settleSec: Double) {

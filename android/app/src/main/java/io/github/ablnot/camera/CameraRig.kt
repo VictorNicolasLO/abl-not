@@ -26,6 +26,12 @@ class Shot(
     val dng: ByteArray?
 )
 
+/** One frame of a video run: mean raw value of the region of interest per colour (black level not removed), clipped fraction. */
+class VideoFrameRec(val tNs: Long, val expNs: Long, val iso: Int, val r: Double, val g: Double, val b: Double, val sat: Double)
+
+/** Square region of the RAW frame (sensor pixels). */
+class Roi(val cx: Int, val cy: Int, val half: Int)
+
 /**
  * Camera2 wrapper: live preview + manual-exposure RAW capture.
  * Everything is locked manual (exposure, ISO, focus) so photos of different patterns are comparable.
@@ -83,7 +89,7 @@ class CameraRig(private val ctx: Context, private val tex: SurfaceTexture) {
         val map = chars.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)!!
         val rawSize = map.getOutputSizes(ImageFormat.RAW_SENSOR).maxByOrNull { it.width.toLong() * it.height }
             ?: return fail("No RAW output size")
-        reader = ImageReader.newInstance(rawSize.width, rawSize.height, ImageFormat.RAW_SENSOR, 3)
+        reader = ImageReader.newInstance(rawSize.width, rawSize.height, ImageFormat.RAW_SENSOR, 5)
         val prevSizes = map.getOutputSizes(SurfaceTexture::class.java)
         val prev = prevSizes.filter { it.width <= 1280 && it.width * rawSize.height == it.height * rawSize.width }
             .maxByOrNull { it.width * it.height }
@@ -205,6 +211,148 @@ class CameraRig(private val ctx: Context, private val tex: SurfaceTexture) {
                 dng
             )
         } finally { image.close() }
+    }
+
+    // ---------------------------------------------------------------- video calibration
+
+    private fun cfaMap(): IntArray {   // colour (0 R, 1 G, 2 B) of the 2x2 Bayer cell: index (y and 1) * 2 + (x and 1)
+        return when (chars.get(CameraCharacteristics.SENSOR_INFO_COLOR_FILTER_ARRANGEMENT) ?: 0) {
+            1 -> intArrayOf(1, 0, 2, 1)
+            2 -> intArrayOf(1, 2, 0, 1)
+            3 -> intArrayOf(2, 1, 1, 0)
+            else -> intArrayOf(0, 1, 1, 2)
+        }
+    }
+
+    private fun roiStats(img: Image, roi: Roi): DoubleArray {
+        val plane = img.planes[0]
+        val buf = plane.buffer.order(ByteOrder.nativeOrder()).asShortBuffer()
+        val rowShorts = plane.rowStride / 2
+        val map = cfaMap()
+        val sum = DoubleArray(3); val cnt = IntArray(3); var sat = 0; var n = 0
+        val satLevel = whiteLevel() * 0.98
+        val x0 = (roi.cx - roi.half).coerceIn(0, img.width - 2); val x1 = (roi.cx + roi.half).coerceIn(x0 + 1, img.width - 1)
+        val y0 = (roi.cy - roi.half).coerceIn(0, img.height - 2); val y1 = (roi.cy + roi.half).coerceIn(y0 + 1, img.height - 1)
+        for (y in y0..y1) {
+            val base = y * rowShorts
+            for (x in x0..x1) {
+                val v = (buf.get(base + x).toInt() and 0xFFFF)
+                val c = map[((y and 1) shl 1) or (x and 1)]
+                sum[c] += v.toDouble(); cnt[c]++
+                if (v >= satLevel) sat++
+                n++
+            }
+        }
+        return doubleArrayOf(sum[0] / maxOf(1, cnt[0]), sum[1] / maxOf(1, cnt[1]), sum[2] / maxOf(1, cnt[2]), sat.toDouble() / maxOf(1, n))
+    }
+
+    /** One RAW frame with the given manual exposure; finds the bright test window and returns the region well inside the smallest window. */
+    fun locateWindow(exposureNs: Long, iso: Int): Roi? {
+        val cam = camera ?: return null
+        val s = session ?: return null
+        val rd = reader ?: return null
+        val lock = Object()
+        var img: Image? = null
+        val latch = CountDownLatch(1)
+        while (true) { val old = rd.acquireLatestImage() ?: break; old.close() }
+        rd.setOnImageAvailableListener({ r ->
+            val i = r.acquireNextImage()
+            if (i != null) synchronized(lock) { if (img == null) { img = i; latch.countDown() } else i.close() }
+        }, handler)
+        val b = cam.createCaptureRequest(CameraDevice.TEMPLATE_STILL_CAPTURE)
+        b.addTarget(rd.surface)
+        b.set(CaptureRequest.CONTROL_MODE, CaptureRequest.CONTROL_MODE_OFF)
+        b.set(CaptureRequest.CONTROL_AE_MODE, CaptureRequest.CONTROL_AE_MODE_OFF)
+        b.set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_OFF)
+        b.set(CaptureRequest.LENS_FOCUS_DISTANCE, focusDist)
+        b.set(CaptureRequest.SENSOR_EXPOSURE_TIME, exposureNs)
+        b.set(CaptureRequest.SENSOR_SENSITIVITY, iso)
+        b.set(CaptureRequest.SENSOR_FRAME_DURATION, maxOf(exposureNs, 33_333_333L))
+        s.capture(b.build(), object : CameraCaptureSession.CaptureCallback() {}, handler)
+        if (!latch.await(10_000L, TimeUnit.MILLISECONDS)) return null
+        val image = synchronized(lock) { img } ?: return null
+        try {
+            val plane = image.planes[0]
+            val buf = plane.buffer.order(ByteOrder.nativeOrder()).asShortBuffer()
+            val rowShorts = plane.rowStride / 2
+            val w = image.width; val h = image.height
+            val step = 8
+            // brightness threshold: half of the 99.9th percentile of a subsample (hot pixels do not matter)
+            val hist = IntArray(65536); var n = 0
+            var y = 0
+            while (y < h) { var x = 0; while (x < w) { hist[buf.get(y * rowShorts + x).toInt() and 0xFFFF]++; n++; x += step }; y += step }
+            val target = (n * 0.001).toInt().coerceAtLeast(1)
+            var acc = 0; var v = 65535
+            while (v > 0) { acc += hist[v]; if (acc >= target) break; v-- }
+            val black = blackLevel()
+            if (v - black < 50) return null
+            val thr = black + (v - black) / 2
+            val xs = ArrayList<Int>(); val ys = ArrayList<Int>()
+            y = 0
+            while (y < h) { var x = 0; while (x < w) { if ((buf.get(y * rowShorts + x).toInt() and 0xFFFF) >= thr) { xs.add(x); ys.add(y) }; x += step }; y += step }
+            if (xs.size < 20) return null
+            xs.sort(); ys.sort()
+            val lo = xs.size / 50; val hi = xs.size - 1 - xs.size / 50
+            val bw = xs[hi] - xs[lo]; val bh = ys[hi] - ys[lo]
+            val cx = (xs[lo] + xs[hi]) / 2; val cy = (ys[lo] + ys[hi]) / 2
+            val half = (minOf(bw, bh) / 8).coerceAtLeast(6)   // the test window is 2 % of the screen, the smallest one 0.5 %: a square of a quarter of its side is well inside both
+            return Roi(cx, cy, half)
+        } finally { try { image.close() } catch (_: Exception) {} }
+    }
+
+    /**
+     * Films with locked exposure for durationSec and returns one row per frame (RAW, so the values are linear).
+     * onStarted runs on the calling thread right after the frames start to flow.
+     */
+    fun record(durationSec: Double, exposureNs: Long, iso: Int, roi: Roi, onStarted: () -> Unit, stop: () -> Boolean): List<VideoFrameRec> {
+        val cam = camera ?: return emptyList()
+        val s = session ?: return emptyList()
+        val rd = reader ?: return emptyList()
+        val stats = java.util.concurrent.ConcurrentHashMap<Long, DoubleArray>()
+        val metas = java.util.concurrent.ConcurrentHashMap<Long, LongArray>()
+        val shiftRef = java.util.concurrent.atomic.AtomicLong(Long.MIN_VALUE)
+        while (true) { val old = rd.acquireLatestImage() ?: break; old.close() }
+        rd.setOnImageAvailableListener({ r ->
+            val i = r.acquireNextImage()
+            if (i != null) { try { stats[i.timestamp] = roiStats(i, roi) } catch (_: Exception) {} finally { i.close() } }
+        }, handler)
+        val map = chars.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)!!
+        val rawSize = android.util.Size(rd.width, rd.height)
+        val minDur = try { map.getOutputMinFrameDuration(ImageFormat.RAW_SENSOR, rawSize) } catch (_: Exception) { 33_333_333L }
+        val b = cam.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW)
+        b.addTarget(rd.surface)
+        b.set(CaptureRequest.CONTROL_MODE, CaptureRequest.CONTROL_MODE_OFF)
+        b.set(CaptureRequest.CONTROL_AE_MODE, CaptureRequest.CONTROL_AE_MODE_OFF)
+        b.set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_OFF)
+        b.set(CaptureRequest.CONTROL_AWB_MODE, CaptureRequest.CONTROL_AWB_MODE_OFF)
+        b.set(CaptureRequest.LENS_FOCUS_DISTANCE, focusDist)
+        b.set(CaptureRequest.SENSOR_EXPOSURE_TIME, exposureNs)
+        b.set(CaptureRequest.SENSOR_SENSITIVITY, iso)
+        b.set(CaptureRequest.SENSOR_FRAME_DURATION, maxOf(exposureNs, minDur, 16_666_666L))
+        b.set(CaptureRequest.NOISE_REDUCTION_MODE, CaptureRequest.NOISE_REDUCTION_MODE_OFF)
+        b.set(CaptureRequest.EDGE_MODE, CaptureRequest.EDGE_MODE_OFF)
+        b.set(CaptureRequest.SHADING_MODE, CaptureRequest.SHADING_MODE_OFF)
+        s.setRepeatingRequest(b.build(), object : CameraCaptureSession.CaptureCallback() {
+            override fun onCaptureCompleted(sess: CameraCaptureSession, req: CaptureRequest, r: TotalCaptureResult) {
+                val ts = r.get(CaptureResult.SENSOR_TIMESTAMP) ?: return
+                metas[ts] = longArrayOf(r.get(CaptureResult.SENSOR_EXPOSURE_TIME) ?: exposureNs, (r.get(CaptureResult.SENSOR_SENSITIVITY) ?: iso).toLong())
+                shiftRef.compareAndSet(Long.MIN_VALUE, android.os.SystemClock.elapsedRealtimeNanos() - ts)   // sensor clock -> phone realtime clock (accurate to tens of ms; the sync flashes refine it)
+            }
+        }, handler)
+        try { onStarted() } catch (_: Exception) {}
+        val end = System.nanoTime() + (durationSec * 1e9).toLong()
+        while (System.nanoTime() < end && !stop()) Thread.sleep(50)
+        try { s.stopRepeating() } catch (_: Exception) {}
+        Thread.sleep(400)
+        rd.setOnImageAvailableListener(null, null)
+        startPreview()
+        val sh = if (shiftRef.get() == Long.MIN_VALUE) 0L else shiftRef.get()
+        val out = ArrayList<VideoFrameRec>()
+        for ((ts, st) in stats.entries.sortedBy { it.key }) {
+            val m = metas[ts]
+            out.add(VideoFrameRec(ts + sh, m?.get(0) ?: exposureNs, (m?.get(1) ?: iso.toLong()).toInt(), st[0], st[1], st[2], st[3]))
+        }
+        return out
     }
 
     private fun image2close(i: Image?) { try { i?.close() } catch (_: Exception) {} }
