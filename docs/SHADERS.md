@@ -45,3 +45,7 @@ uniform float P1 < ... > = 1014.0;     // one uniform per window, named P<percen
 ```
 
 The profile functions only use `ABL_N` and the lists, so the block can hold any number of points. abl-not rewrites it for the points chosen in *Profile points...*; in ReShade just edit the block (or export a ready-made shader from the app). `tools/to_macros.py` is the one-off script that converted the original hard-coded 8/5-point shaders.
+
+## Linear follower (Hybrid shaders and LUT mode)
+
+Attack, release and the hybrid peak release now work like one slider following another at a constant speed, instead of an exponential (fast start, slow tail). The measurement is used raw; the allowed peak (`curve_like`) follows its target at constant speed in log brightness. The times are the seconds a 4x (2 stop) change takes, so a change twice as big takes twice as long. The peak rises instantly and falls at constant speed over `Peak release time`. 0 s is instant. The `Linear follower` checkbox turns this off to get the old exponential behaviour.

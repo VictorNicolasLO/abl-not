@@ -116,7 +116,7 @@ float2 main(float4 pos : SV_Position) : SV_Target
                 byte* info = stackalloc byte[64];
                 float* grid = stackalloc float[4096]; float* gridMax = stackalloc float[4096];
                 int head = 0, tail = 0, count = 0;
-                bool haveSmooth = false; double sMean = 0, sPeak = 0, sF1 = 0, sF2 = 0, lastT = 0, rMean = 0, rPeak = 0, rF1 = 0, rF2 = 0, sPkc = 0, rPkc = 0, lastPkc = -1;
+                bool haveSmooth = false; double sMean = 0, sPeak = 0, sF1 = 0, sF2 = 0, lastT = 0, rMean = 0, rPeak = 0, rF1 = 0, rF2 = 0, sPkc = 0, rPkc = 0, lastPkc = -1, fT = -1, fPk = -1;
                 double target = model.DisplayPeak, lastApplied = -1, lastSetT = -1e9, lastCheckT = 0, fpsT = 0; int measures = 0, updates = 0; bool warned = false;
                 string result = "stop";
 
@@ -195,12 +195,34 @@ float2 main(float4 pos : SV_Position) : SV_Target
                     {
                         // smoothing runs on elapsed time, not on measurements, so a high update rate also gives smoother fades
                         double dt = Math.Min((now - lastT) / 1000.0, 5.0); lastT = now;
-                        double tau = rMean > sMean ? (lutP.TryGetValue("TauUp", out double tu) ? tu : 0) : (lutP.TryGetValue("TauDown", out double td) ? td : 0);
-                        double a = tau <= 0 ? 1.0 : 1.0 - Math.Exp(-dt / tau);
-                        sMean += (rMean - sMean) * a; sPeak += (rPeak - sPeak) * a; sF1 += (rF1 - sF1) * a; sF2 += (rF2 - sF2) * a;
-                        double tauR = lutP.TryGetValue("TauPeakRelease", out double tpr) ? tpr : 0, ar = tauR <= 0 ? 1.0 : 1.0 - Math.Exp(-dt / Math.Max(tauR, 1e-3));
-                        sPkc = rPkc >= sPkc ? rPkc : sPkc + (rPkc - sPkc) * ar;   // peak: instant attack, slow release
-                        target = model.CurveLike(sMean, sPeak, sF1, sF2);
+                        double tauU = lutP.TryGetValue("TauUp", out double tu) ? tu : 0, tauD = lutP.TryGetValue("TauDown", out double td) ? td : 0;
+                        double tauR = lutP.TryGetValue("TauPeakRelease", out double tpr) ? tpr : 0;
+                        if (lutP.TryGetValue("LinearFollow", out double lf) ? lf > 0.5 : true)
+                        {
+                            // raw measurement, then the allowed peak follows its target at constant speed in log brightness
+                            // (time = seconds for a 4x change); the peak rises instantly and falls at constant speed
+                            sMean = rMean; sPeak = rPeak; sF1 = rF1; sF2 = rF2;
+                            double tRaw = model.CurveLike(sMean, sPeak, sF1, sF2);
+                            if (fT < 0) { fT = tRaw; fPk = rPkc; }
+                            else
+                            {
+                                double ln4 = 1.3862944, lt = Math.Log(Math.Max(tRaw, 1.0)), ls = Math.Log(Math.Max(fT, 1.0));
+                                double tau = lt < ls ? tauU : tauD, stp = tau <= 0 ? 1e4 : ln4 * dt / tau;
+                                fT = Math.Exp(ls + Math.Max(-stp, Math.Min(stp, lt - ls)));
+                                if (rPkc >= fPk || tauR <= 0) fPk = rPkc;
+                                else { double lp = Math.Log(Math.Max(rPkc, 1.0)), lq = Math.Log(Math.Max(fPk, 1.0)), sp = ln4 * dt / tauR; fPk = Math.Exp(lq + Math.Max(-sp, Math.Min(0, lp - lq))); }
+                            }
+                            sPkc = fPk; target = fT;
+                        }
+                        else
+                        {
+                            double tau = rMean > sMean ? tauU : tauD;
+                            double a = tau <= 0 ? 1.0 : 1.0 - Math.Exp(-dt / tau);
+                            sMean += (rMean - sMean) * a; sPeak += (rPeak - sPeak) * a; sF1 += (rF1 - sF1) * a; sF2 += (rF2 - sF2) * a;
+                            double ar = tauR <= 0 ? 1.0 : 1.0 - Math.Exp(-dt / Math.Max(tauR, 1e-3));
+                            sPkc = rPkc >= sPkc ? rPkc : sPkc + (rPkc - sPkc) * ar;   // peak: instant attack, slow release
+                            target = model.CurveLike(sMean, sPeak, sF1, sF2);
+                        }
                         LutDebug.Push(now / 1000.0, sMean, sPeak, sPkc, target, sF1, sF2);
                         if (now - lastSetT >= interval && (lastApplied < 0 || Math.Abs(target - lastApplied) >= minChg || (model.HybridOn && Math.Abs(sPkc - lastPkc) >= minChg)))
                         {

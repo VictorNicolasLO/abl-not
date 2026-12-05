@@ -215,8 +215,9 @@ namespace AblOverlay
             add("EstimationMode", "Method", "Window estimation", "int", 0, 0, 3, new[] { "Mean brightness (stable)", "Area above thresholds", "Both (most restrictive)", "Equivalent window (mean/peak)" });
             add("Thr1", "Area threshold 1 (nits)", "Window estimation", "float", 250, 50, 2000, null);
             add("Thr2", "Area threshold 2 (nits)", "Window estimation", "float", 500, 50, 3000, null);
-            add("TauUp", "Attack time, scene gets brighter (s)", "Temporal", "float", 0, 0, 3, null);
-            add("TauDown", "Release time, scene gets darker (s)", "Temporal", "float", 0, 0, 5, null);
+            add("LinearFollow", "Linear follower (constant speed; off = exponential)", "Temporal", "bool", 1, 0, 1, null);
+            add("TauUp", "Attack time, scene gets brighter (s per 4x change)", "Temporal", "float", 0, 0, 3, null);
+            add("TauDown", "Release time, scene gets darker (s per 4x change)", "Temporal", "float", 0, 0, 5, null);
             add("LutSyncReadback", "Wait for each measurement (lowest latency)", "LUT", "bool", 1, 0, 1, null);
             add("LutPollNoWait", "Don't sleep between frames (busy-poll, uses a CPU core)", "LUT", "bool", 0, 0, 1, null);
             add("LutMaxHz", "Max ramp updates per second", "LUT", "float", 60, 1, 480, null);

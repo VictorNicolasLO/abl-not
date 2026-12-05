@@ -82,8 +82,9 @@ uniform float HybridKnee < ui_category = "Hybrid"; ui_label = "Shoulder start (f
 uniform float TauPeakRelease < ui_category = "Hybrid"; ui_label = "Peak release time (s)"; ui_tooltip = "The measured frame peak rises instantly (so highlights never clip) and falls with this time constant, which stops the linear/curve split from pumping when a bright object leaves the screen. 0 = instant."; ui_type = "slider"; ui_min = 0.0; ui_max = 8.0; > = 0.7;
 
 // ---------------- Temporal ----------------
-uniform float TauUp   < ui_category = "Temporal"; ui_label = "Attack time, scene gets brighter (s)"; ui_type = "slider"; ui_min = 0.0; ui_max = 3.0; > = 0.25;
-uniform float TauDown < ui_category = "Temporal"; ui_label = "Release time, scene gets darker (s)";  ui_type = "slider"; ui_min = 0.0;  ui_max = 8.0; > = 1.5;
+uniform float TauUp   < ui_category = "Temporal"; ui_label = "Attack time, scene gets brighter (s per 4x change)"; ui_type = "slider"; ui_min = 0.0; ui_max = 3.0; > = 0.25;
+uniform float TauDown < ui_category = "Temporal"; ui_label = "Release time, scene gets darker (s per 4x change)";  ui_type = "slider"; ui_min = 0.0;  ui_max = 8.0; > = 1.5;
+uniform bool LinearFollow < ui_category = "Temporal"; ui_label = "Linear follower (constant speed)"; ui_tooltip = "On: the applied allowed peak follows its target like one slider following another, at a constant speed (in brightness stops). The times below are the seconds a 4x (2 stop) change takes, so a change twice as big takes twice as long. Off: the old exponential smoothing (fast start, slow tail)."; > = true;
 
 uniform bool Debug < ui_label = "Debug bars"; > = true;
 
@@ -93,7 +94,9 @@ sampler2D sDownHC   { Texture = texDownHC; MinFilter = LINEAR; MagFilter = LINEA
 
 texture2D texStateHC { Width = 1; Height = 1; Format = RGBA32F; };
 sampler2D sStateHC   { Texture = texStateHC; MinFilter = POINT; MagFilter = POINT; MipFilter = POINT; };
-texture2D texCurveLikeHC { Width = 1; Height = 1; Format = R32F; };
+texture2D texCurveLikeHC { Width = 1; Height = 1; Format = RGBA32F; };
+texture2D texFolPrevHC { Width = 1; Height = 1; Format = RGBA32F; };
+sampler2D sFolPrevHC { Texture = texFolPrevHC; MinFilter = POINT; MagFilter = POINT; MipFilter = POINT; };
 sampler2D sCurveLikeHC   { Texture = texCurveLikeHC; MinFilter = POINT; MagFilter = POINT; MipFilter = POINT; };
 texture2D texPrevHC  { Width = 1; Height = 1; Format = RGBA32F; };
 sampler2D sPrevHC    { Texture = texPrevHC; MinFilter = POINT; MagFilter = POINT; MipFilter = POINT; };
@@ -428,7 +431,7 @@ float4 PS_Down(float4 vpos : SV_Position, float2 uv : TEXCOORD) : SV_Target
     // Last frame's allowed peak, used to predict the lifted image when OutputFeedback > 0
     float4 stPrev = tex2Dlod(sStateHC, float4(0.5, 0.5, 0, 0));
     float  clPrev = max(tex2Dlod(sCurveLikeHC, float4(0.5, 0.5, 0, 0)).x, 1.0);   // last frame's value
-    float  pkPrev = stPrev.w;
+    float  pkPrev = tex2Dlod(sCurveLikeHC, float4(0.5, 0.5, 0, 0)).y;
     float3 wp     = float3(WeightR, WeightG, WeightB);
     wp /= max(wp.x + wp.y + wp.z, 1e-4);
 
@@ -459,6 +462,7 @@ float4 PS_Smooth(float4 vpos : SV_Position, float2 uv : TEXCOORD) : SV_Target
     [loop] for (int i = 0; i < 256; i++)
         pk = max(pk, tex2Dlod(sDownHC, float4((float2(i % 16, i / 16) + 0.5) / 16.0, 0, 2)).a);
     cur.w = pk;
+    if (LinearFollow) return cur;   // raw measurement; the follower acts on the allowed peak
     float4 prev = tex2Dlod(sPrevHC, float4(0.5, 0.5, 0, 0));
     if (prev.x <= 0.0) return cur;
 
@@ -478,12 +482,40 @@ float4 PS_Smooth(float4 vpos : SV_Position, float2 uv : TEXCOORD) : SV_Target
 // the allowed peak (profile lookup) is evaluated once per frame here, not per output pixel
 float4 PS_CurveLike(float4 vpos : SV_Position, float2 uv : TEXCOORD) : SV_Target
 {
-    return float4(GetCurveLike(tex2Dlod(sStateHC, float4(0.5, 0.5, 0, 0))), 0.0, 0.0, 1.0);
+    float4 st = tex2Dlod(sStateHC, float4(0.5, 0.5, 0, 0));
+    float  ct = GetCurveLike(st);
+    if (!LinearFollow) return float4(ct, st.w, 0.0, 1.0);
+
+    float4 fp = tex2Dlod(sFolPrevHC, float4(0.5, 0.5, 0, 0));
+    if (fp.x <= 0.0) return float4(ct, st.w, 0.0, 1.0);
+    float4 pr = tex2Dlod(sPrevHC, float4(0.5, 0.5, 0, 0));
+    if (SceneCut && abs(st.x - pr.x) > SceneCutThreshold * max(pr.x, 10.0))
+        return float4(ct, st.w, 0.0, 1.0);
+
+    // constant-speed follower in log brightness; time = seconds for a 4x change
+    float dt   = frametime * 0.001;
+    float LN4  = 1.3862944;
+    float lt   = log(max(ct, 1.0)), ls = log(max(fp.x, 1.0));
+    float tau  = (lt < ls) ? TauUp : TauDown;            // allowed peak falling = scene got brighter
+    float stp  = (tau <= 0.0) ? 1e4 : LN4 * dt / tau;
+    float cs   = exp(ls + clamp(lt - ls, -stp, stp));
+
+    // peak: instant rise, constant-speed fall
+    float pk = st.w;
+    float lp = log(max(pk, 1.0)), lq = log(max(fp.y, 1.0));
+    float stpP = (TauPeakRelease <= 0.0) ? 1e4 : LN4 * dt / TauPeakRelease;
+    float ps = (pk >= fp.y) ? pk : exp(lq + clamp(lp - lq, -stpP, 0.0));
+    return float4(cs, ps, 0.0, 1.0);
 }
 
 float4 PS_Copy(float4 vpos : SV_Position, float2 uv : TEXCOORD) : SV_Target
 {
     return tex2Dlod(sStateHC, float4(0.5, 0.5, 0, 0));
+}
+
+float4 PS_CopyFol(float4 vpos : SV_Position, float2 uv : TEXCOORD) : SV_Target
+{
+    return tex2Dlod(sCurveLikeHC, float4(0.5, 0.5, 0, 0));
 }
 
 float3 HueClip3(float3 n)
@@ -499,7 +531,7 @@ float4 PS_Apply(float4 vpos : SV_Position, float2 uv : TEXCOORD) : SV_Target
     float4 st   = tex2Dlod(sStateHC, float4(0.5, 0.5, 0, 0));
     float avg   = st.x;
     float curveLike = tex2Dlod(sCurveLikeHC, float4(0.5, 0.5, 0, 0)).x;
-    float pkN  = st.w;
+    float pkN  = tex2Dlod(sCurveLikeHC, float4(0.5, 0.5, 0, 0)).y;
 
     float3 nits = ToNits(c);
 
@@ -577,6 +609,7 @@ technique ABL_HybridClassic
     pass Down   { VertexShader = PostProcessVS; PixelShader = PS_Down;   RenderTarget = texDownHC; }
     pass Smooth { VertexShader = PostProcessVS; PixelShader = PS_Smooth; RenderTarget = texStateHC; }
     pass CurveLike { VertexShader = PostProcessVS; PixelShader = PS_CurveLike; RenderTarget = texCurveLikeHC; }
+    pass CopyFol { VertexShader = PostProcessVS; PixelShader = PS_CopyFol; RenderTarget = texFolPrevHC; }
     pass Copy   { VertexShader = PostProcessVS; PixelShader = PS_Copy;   RenderTarget = texPrevHC; }
     pass Apply  { VertexShader = PostProcessVS; PixelShader = PS_Apply; }
 }
