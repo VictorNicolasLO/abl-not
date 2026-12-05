@@ -200,7 +200,7 @@ namespace AblOverlay
         double[] kCell;
         public unsafe double SolveCurveLike(float* grid, float* gridMax, double pk, double cPrev, out double mean, out double peak, out double f1, out double f2, out int iters)
         {
-            double D = DisplayPeak, fb = Math.Min(1.0, Math.Max(0.0, P("OutputFeedback", 1)));
+            double D = DisplayPeak, fb = Math.Min(1.0, Math.Max(0.0, P("OutputFeedback", 0)));
             double thr1 = P("Thr1", 250), thr2 = P("Thr2", 500);
             Stats(grid, null, null, 0, thr1, thr2, out mean, out peak, out f1, out f2);
             double f0 = CurveLike(mean, peak, f1, f2);
@@ -231,7 +231,7 @@ namespace AblOverlay
             if (kCell == null || kCell.Length != cells) kCell = new double[cells];
             for (int i = 0; i < cells; i++) kCell[i] = 255.0 * PqFromNits(Math.Max(gridMax[i], 0.0));
             double[] tab = NitsTable(c, pk);
-            Stats(grid, gridMax, tab, Math.Min(1.0, Math.Max(0.0, P("OutputFeedback", 1))), P("Thr1", 250), P("Thr2", 500), out double mn, out double pkk, out double a1, out double a2);
+            Stats(grid, gridMax, tab, Math.Min(1.0, Math.Max(0.0, P("OutputFeedback", 0))), P("Thr1", 250), P("Thr2", 500), out double mn, out double pkk, out double a1, out double a2);
             return CurveLike(mn, pkk, a1, a2);
         }
 
@@ -289,7 +289,7 @@ namespace AblOverlay
             add("PeakMargin", "Peak margin (x)", "Hybrid (linear + curve)", "float", 2, 1, 4, null);
             add("HybridKnee", "Shoulder start (fraction of the linear range)", "Hybrid (linear + curve)", "float", 0.85, 0.5, 0.98, null);
             add("TauPeakRelease", "Peak release time (s)", "Hybrid (linear + curve)", "float", 0, 0, 8, null);
-            add("OutputFeedback", "Estimate on the displayed (lifted) image: solved (0 = measure the game image only)", "Window estimation", "float", 1, 0, 1, null);
+            add("OutputFeedback", "Estimate on the displayed (lifted) image: solved (0 = measure the game image only)", "Window estimation", "float", 0, 0, 1, null);
             add("FeedbackIters", "Solve iterations (max)", "Window estimation", "float", 8, 1, 16, null);
             add("EstimationMode", "Method", "Window estimation", "int", 0, 0, 3, new[] { "Mean brightness (stable)", "Area above thresholds", "Both (most restrictive)", "Equivalent window (mean/peak)" });
             add("Thr1", "Area threshold 1 (nits)", "Window estimation", "float", 250, 50, 2000, null);

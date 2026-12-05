@@ -5,7 +5,7 @@
 Focus: a more precise ABL estimate (less flicker without long fades), easier use, and safer LUT mode.
 
 ### ABL precision
-- **Solved feedback** (LUT mode and the Hybrid shader, on by default). The panel's ABL reacts to the *displayed* image, which the lift has brightened. The app now solves "the allowed peak that matches the image after the lift" each measurement instead of assuming the game image. The solver iterates from the previous solution, so it cannot oscillate and it keeps its state (hysteresis) where the profile is steep (about 5 to 10 % windows). Settings: `OutputFeedback` (0 = old behaviour), `FeedbackIters`.
+- **Solved feedback** (LUT mode and the Hybrid shader, OFF by default: set `OutputFeedback` to 1 to try it). The panel's ABL reacts to the *displayed* image, which the lift has brightened. The app now solves "the allowed peak that matches the image after the lift" each measurement instead of assuming the game image. The solver iterates from the previous solution, so it cannot oscillate and it keeps its state (hysteresis) where the profile is steep (about 5 to 10 % windows). Settings: `OutputFeedback` (0 = old behaviour), `FeedbackIters`.
 - **Linear follower** for attack / release / peak release: constant speed in brightness stops instead of an exponential tail. The times mean "seconds for a 4x change". The old exponential stays as an option.
 - **Anti-flicker damper**: after repeated big swings of the allowed peak, only the rise back up is slowed (attack is never slowed).
 - **Scene-cut detector** (LUT mode, off by default): tells real cuts (picture structure changes) from flashes and fades, and can snap or speed up the transition.
@@ -23,7 +23,7 @@ Focus: a more precise ABL estimate (less flicker without long fades), easier use
 - **Panic hotkey** Ctrl+Alt+F12 (works in every mode): stops the engine and restores the display.
 
 ### Other
-- Output dither in the Hybrid shader (hides banding from the lift).
+- Output dither in the Hybrid shader (off by default, `DitherAmp` > 0 to try it).
 - `abl-not.exe --selftest` runs synthetic checks (solver, scene cut, rules, ReShade helper); CI runs it.
 - Adaptive calibration with four methods, phone app renamed "abl-not calibration", experimental switch, Export shader in the main window.
 

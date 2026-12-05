@@ -22,7 +22,7 @@ namespace AblOverlay
         public static int Run()
         {
             fails = 0;
-            var prm = new Dictionary<string, double>();
+            var prm = new Dictionary<string, double> { ["OutputFeedback"] = 1 };   // the solver is off by default; the tests exercise it
             var model = new LutModel((n, d) => prm.TryGetValue(n, out double v) ? v : d);
             float* g = stackalloc float[4096]; float* gm = stackalloc float[4096];
             double D = model.DisplayPeak;

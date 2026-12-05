@@ -17,12 +17,12 @@ Calibrate... > use the phone app ("abl-not calibration") to photograph test wind
 
 ## 4. Settings that matter for flicker and precision
 Open the parameters (LUT live view or the shader parameters):
-- **Estimate on the displayed image: solved** = 1 (default). Leave on.
+- **Estimate on the displayed image: solved** (`OutputFeedback`): off by default. Set it to 1 to try the solved feedback; if it looks worse, put it back to 0.
 - **Linear follower** on; attack and release in seconds per 4x change. Start with attack 0.2 and release 1; raise only if you still see pumping.
 - **Anti-flicker** on if flashes or strobes pump the picture.
 - **Scene cut** (LUT mode): try mode 1 (snap) for games with hard cuts.
 - **Measurements per second** (LUT mode): 0 = every frame. With long times 2 to 10 is plenty and uses far fewer resources.
-- If something looks wrong: set `OutputFeedback` to 0 to get the previous behaviour and tell me.
+- With everything new off (feedback 0, anti-flicker off, scene cut off, dither 0) the result is the same as the previous build.
 
 ## 5. Per-game rules
 Play a game, tab back to abl-not, open **Options > Add the last program in front**. Click the rule to cycle: LUT mode, shader overlay, pause abl-not, stabilise (flat profile so the ABL never engages), no change. After the last one the rule is removed. Rules apply about 3 seconds after the program is in front; **Switch settings per game** turns them all off.
