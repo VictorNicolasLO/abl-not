@@ -117,7 +117,7 @@ float2 main(float4 pos : SV_Position) : SV_Target
                 float* grid = stackalloc float[4096]; float* gridMax = stackalloc float[4096];
                 int head = 0, tail = 0, count = 0;
                 bool haveSmooth = false; double sMean = 0, sPeak = 0, sF1 = 0, sF2 = 0, lastT = 0, rMean = 0, rPeak = 0, rF1 = 0, rF2 = 0, sPkc = 0, rPkc = 0, lastPkc = -1, fT = -1, fPk = -1, flkPivot = 0, flkDir = 0, flkScore = 0; bool flkDamped = false;
-                double lastMeasT = -1e9; double target = model.DisplayPeak, lastApplied = -1, lastSetT = -1e9, lastCheckT = 0, fpsT = 0; int measures = 0, updates = 0; bool warned = false;
+                double lastMeasT = -1e9, solvedC = -1, dMean = 0, dPeak = 0, dF1 = 0, dF2 = 0; int dIters = 0; double target = model.DisplayPeak, lastApplied = -1, lastSetT = -1e9, lastCheckT = 0, fpsT = 0; int measures = 0, updates = 0; bool warned = false;
                 string result = "stop";
 
                 ushort[] lastRamp = null; string runStatus = "Running - LUT mode (gamma ramp) on " + dname + " (" + W + "x" + H + ")", pausedStatus = "Paused (overlay off) - LUT mode on " + dname;
@@ -205,7 +205,8 @@ float2 main(float4 pos : SV_Position) : SV_Target
                             // raw measurement, then the allowed peak follows its target at constant speed in log brightness
                             // (time = seconds for a 4x change); the peak rises instantly and falls at constant speed
                             sMean = rMean; sPeak = rPeak; sF1 = rF1; sF2 = rF2;
-                            double tRaw = model.CurveLike(sMean, sPeak, sF1, sF2);
+                            if (fresh || solvedC < 0) solvedC = model.SolveCurveLike(grid, gridMax, fPk < 0 ? rPkc : fPk, solvedC, out dMean, out dPeak, out dF1, out dF2, out dIters);   // allowed peak consistent with the lifted image
+                            double tRaw = solvedC;
                             if (fT < 0) { fT = tRaw; fPk = rPkc; }
                             else
                             {

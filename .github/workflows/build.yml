@@ -32,6 +32,12 @@ jobs:
             if (-not (Test-Path "$env:RUNNER_TEMP/$($f.BaseName).hlsl")) { throw "transpile failed: $($f.Name)" }
           }
 
+      - name: Self test (synthetic checks, no hardware)
+        shell: pwsh
+        run: |
+          $p = Start-Process -Wait -NoNewWindow -PassThru dist/abl-not/abl-not.exe -ArgumentList "--selftest"
+          if ($p.ExitCode -ne 0) { throw "self test failed" }
+
       - name: Zip
         shell: pwsh
         run: |

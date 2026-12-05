@@ -146,6 +146,20 @@ namespace AblOverlay
         // Hybrid (optional): pk = brightest channel of the frame; part of the gain is a linear lift, the curve handles the rest.
         public ushort[] BuildRamp(double curveLike, double pk)
         {
+            double[] f = NitsTable(curveLike, pk);
+            var ramp = new ushort[256];
+            for (int i = 0; i < 256; i++)
+            {
+                double Ld = Math.Min(10000, Math.Max(0, f[i]));
+                ramp[i] = (ushort)Math.Round(Math.Min(1.0, Math.Max(0.0, PqFromNits(Ld))) * 65535.0);
+            }
+            for (int i = 1; i < 256; i++) if (ramp[i] < ramp[i - 1]) ramp[i] = ramp[i - 1];
+            return ramp;
+        }
+
+        // The applied lift as a table: output nits for the 256 ramp inputs x_j = PqToNits(j / 255)
+        public double[] NitsTable(double curveLike, double pk)
+        {
             double D = DisplayPeak, c = Math.Max(Math.Min(D + (curveLike - D) * P("CompStrength", 1), D), 1.0);
             double g = D / c, gl = 1.0;
             if (HybridOn && g > 1.0001)
@@ -162,7 +176,7 @@ namespace AblOverlay
                 dl = Math.Max(D - xk, 1e-3); double rm = Math.Max(D - fk, 1e-3);
                 b = (sk * dl / rm - 1.0) / dl; sD = sk / ((1.0 + b * dl) * (1.0 + b * dl));
             }
-            var ramp = new ushort[256];
+            var tab = new double[256];
             for (int i = 0; i < 256; i++)
             {
                 double x = PqToNits(i / 255.0), f;
@@ -174,11 +188,74 @@ namespace AblOverlay
                     f = fk + sk * tc / (1.0 + b * tc) + sD * (t - tc);
                 }
                 else f = Core(x * gl, gr, D);
-                double Ld = Math.Min(10000, Math.Max(0, f));
-                ramp[i] = (ushort)Math.Round(Math.Min(1.0, Math.Max(0.0, PqFromNits(Ld))) * 65535.0);
+                tab[i] = f;
             }
-            for (int i = 1; i < 256; i++) if (ramp[i] < ramp[i - 1]) ramp[i] = ramp[i - 1];
-            return ramp;
+            return tab;
+        }
+
+        // ---- ABL feedback solve ----
+        // The panel's ABL reacts to the DISPLAYED image, which the lift has brightened. Solves c = F(c): the allowed peak that is consistent
+        // with the load of the image after the lift built for c. F is non-decreasing in c (more lift -> more load -> lower peak) and the profile can be
+        // steep, so there can be two solutions; plain iteration from the previous solution is monotone, cannot oscillate and keeps its branch (hysteresis).
+        double[] kCell;
+        public unsafe double SolveCurveLike(float* grid, float* gridMax, double pk, double cPrev, out double mean, out double peak, out double f1, out double f2, out int iters)
+        {
+            double D = DisplayPeak, fb = Math.Min(1.0, Math.Max(0.0, P("OutputFeedback", 1)));
+            double thr1 = P("Thr1", 250), thr2 = P("Thr2", 500);
+            Stats(grid, null, null, 0, thr1, thr2, out mean, out peak, out f1, out f2);
+            double f0 = CurveLike(mean, peak, f1, f2);
+            iters = 0;
+            if (fb <= 0.001 || P("CurveLikeOverride", 0) > 0 || f0 >= D - 1.0) return f0;
+            const int cells = 4096;
+            if (kCell == null || kCell.Length != cells) kCell = new double[cells];
+            for (int i = 0; i < cells; i++) kCell[i] = 255.0 * PqFromNits(Math.Max(gridMax[i], 0.0));
+            int maxIt = (int)Math.Max(1, Math.Min(16, P("FeedbackIters", 8)));
+            double c = cPrev > 0 ? Math.Min(cPrev, f0) : f0;
+            for (int it = 0; it < maxIt; it++)
+            {
+                double[] tab = NitsTable(c, pk);
+                double m2_, p2_, a1, a2;
+                Stats(grid, gridMax, tab, fb, thr1, thr2, out m2_, out p2_, out a1, out a2);
+                double cn = Math.Min(CurveLike(m2_, p2_, a1, a2), f0);   // never above the input-only estimate
+                iters = it + 1; mean = m2_; peak = p2_; f1 = a1; f2 = a2;
+                bool done = Math.Abs(Math.Log(Math.Max(cn, 1.0) / Math.Max(c, 1.0))) < 0.002;
+                c = cn; if (done) break;
+            }
+            return c;
+        }
+
+        // F(c): allowed peak consistent with the image lifted by the curve built for c (for the solver and the self test)
+        public unsafe double FeedbackF(float* grid, float* gridMax, double pk, double c)
+        {
+            const int cells = 4096;
+            if (kCell == null || kCell.Length != cells) kCell = new double[cells];
+            for (int i = 0; i < cells; i++) kCell[i] = 255.0 * PqFromNits(Math.Max(gridMax[i], 0.0));
+            double[] tab = NitsTable(c, pk);
+            Stats(grid, gridMax, tab, Math.Min(1.0, Math.Max(0.0, P("OutputFeedback", 1))), P("Thr1", 250), P("Thr2", 500), out double mn, out double pkk, out double a1, out double a2);
+            return CurveLike(mn, pkk, a1, a2);
+        }
+
+        // mean / 16x16 block peak / area fractions of the (optionally lifted) 64x64 grid
+        unsafe void Stats(float* grid, float* gridMax, double[] tab, double fb, double thr1, double thr2, out double mean, out double peak, out double f1, out double f2)
+        {
+            const int n = 4096; double sum = 0; int n1 = 0, n2 = 0;
+            var blk = new double[256];
+            for (int y = 0; y < 64; y++) for (int x = 0; x < 64; x++)
+            {
+                int i = y * 64 + x; double v = grid[i];
+                if (tab != null)
+                {
+                    double xm = Math.Max(gridMax[i], 1e-3), k = Math.Min(255.0, kCell[i]);
+                    int j = (int)k; if (j > 254) j = 254; double fr = k - j;
+                    double fo = tab[j] + (tab[j + 1] - tab[j]) * fr;
+                    double outv = v * fo / xm; if (outv > 10000) outv = 10000;
+                    v = v + (outv - v) * fb;
+                }
+                sum += v; if (v > thr1) n1++; if (v > thr2) n2++;
+                blk[(y / 4) * 16 + (x / 4)] += v;
+            }
+            double pk = 0; for (int i = 0; i < 256; i++) if (blk[i] / 16.0 > pk) pk = blk[i] / 16.0;
+            mean = sum / n; peak = pk; f1 = n1 / (double)n; f2 = n2 / (double)n;
         }
 
         const double m1 = 0.1593017578125, m2 = 78.84375, c1 = 0.8359375, c2 = 18.8515625, c3 = 18.6875;
@@ -212,6 +289,8 @@ namespace AblOverlay
             add("PeakMargin", "Peak margin (x)", "Hybrid (linear + curve)", "float", 2, 1, 4, null);
             add("HybridKnee", "Shoulder start (fraction of the linear range)", "Hybrid (linear + curve)", "float", 0.85, 0.5, 0.98, null);
             add("TauPeakRelease", "Peak release time (s)", "Hybrid (linear + curve)", "float", 0, 0, 8, null);
+            add("OutputFeedback", "Estimate on the displayed (lifted) image: solved (0 = measure the game image only)", "Window estimation", "float", 1, 0, 1, null);
+            add("FeedbackIters", "Solve iterations (max)", "Window estimation", "float", 8, 1, 16, null);
             add("EstimationMode", "Method", "Window estimation", "int", 0, 0, 3, new[] { "Mean brightness (stable)", "Area above thresholds", "Both (most restrictive)", "Equivalent window (mean/peak)" });
             add("Thr1", "Area threshold 1 (nits)", "Window estimation", "float", 250, 50, 2000, null);
             add("Thr2", "Area threshold 2 (nits)", "Window estimation", "float", 500, 50, 3000, null);

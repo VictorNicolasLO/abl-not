@@ -19,6 +19,7 @@ namespace AblOverlay
                 else if (args[i] == "--minimized") minimized = true;
                 else if (args[i] == "--after-update" && i + 1 < args.Length) int.TryParse(args[i + 1], out waitPid);
             }
+            if (Array.IndexOf(args, "--selftest") >= 0) return SelfTest.Run();
             if (dump != null)
             {
                 var du = new List<Uni>(); var dt = new List<Tex>(); var dp = new List<PassInfo>();
