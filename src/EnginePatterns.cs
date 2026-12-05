@@ -234,8 +234,8 @@ float4 main(float4 pos : SV_Position) : SV_Target
                             }
                         }
                     }
-                    double curPct = adhoc > 0 ? adhoc : wins[idx]; double lvlNow = lvls[idx];
-                    if (adhoc > 0 && (Cal2.Armed || Cal2.V2 || Cal2.Running)) lvlNow = Math.Max(400, Math.Min(2000, PatMaxNits));   // the phone sets its exposure on this window: it must be as bright as the script's brightest scene, not the verify scene's level int colNow = PatColor; bool hideMarks = false; double refPct = 0, refLvl = 0;
+                    double curPct = adhoc > 0 ? adhoc : wins[idx]; double lvlNow = lvls[idx]; int colNow = PatColor; bool hideMarks = false; double refPct = 0, refLvl = 0;
+                    if (adhoc > 0 && (Cal2.Armed || Cal2.V2 || Cal2.Running)) lvlNow = Math.Max(400, Math.Min(2000, PatMaxNits));   // the phone sets its exposure on this window: it must be as bright as the script's brightest scene
                     if (VidState == 1 && VidScript != null)
                     {   // script playback: the step for this instant decides everything
                         var vscr = VidScript; double te = (Stopwatch.GetTimestamp() - VidStartTicks) / (double)Stopwatch.Frequency; hideMarks = true;
