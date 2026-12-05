@@ -117,7 +117,7 @@ float2 main(float4 pos : SV_Position) : SV_Target
                 float* grid = stackalloc float[4096]; float* gridMax = stackalloc float[4096];
                 int head = 0, tail = 0, count = 0;
                 bool haveSmooth = false; double sMean = 0, sPeak = 0, sF1 = 0, sF2 = 0, lastT = 0, rMean = 0, rPeak = 0, rF1 = 0, rF2 = 0, sPkc = 0, rPkc = 0, lastPkc = -1, fT = -1, fPk = -1, flkPivot = 0, flkDir = 0, flkScore = 0; bool flkDamped = false;
-                double target = model.DisplayPeak, lastApplied = -1, lastSetT = -1e9, lastCheckT = 0, fpsT = 0; int measures = 0, updates = 0; bool warned = false;
+                double lastMeasT = -1e9; double target = model.DisplayPeak, lastApplied = -1, lastSetT = -1e9, lastCheckT = 0, fpsT = 0; int measures = 0, updates = 0; bool warned = false;
                 string result = "stop";
 
                 ushort[] lastRamp = null; string runStatus = "Running - LUT mode (gamma ramp) on " + dname + " (" + W + "x" + H + ")", pausedStatus = "Paused (overlay off) - LUT mode on " + dname;
@@ -139,8 +139,11 @@ float2 main(float4 pos : SV_Position) : SV_Target
                     if (hr >= 0)
                     {
                         uint accumulated = *(uint*)(info + 16);
-                        if (accumulated > 0 && count < N && Com.QI(res, IID_Tex2D, out IntPtr ft) >= 0)
+                        double measHz = lutP.TryGetValue("LutMeasHz", out double mzv) ? mzv : 0, tNow = sw.Elapsed.TotalMilliseconds;   // low rates: skip the GPU measurement for most frames
+                        bool measDue = measHz < 0.05 || tNow - lastMeasT >= 1000.0 / measHz;
+                        if (accumulated > 0 && measDue && count < N && Com.QI(res, IID_Tex2D, out IntPtr ft) >= 0)
                         {
+                            lastMeasT = tNow;
                             ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, IntPtr, void>)Com.S(ctx, 47))(ctx, capTex, ft);   // CopyResource
                             Com.Rel(ft);
                             IntPtr srv = capSrv, rtv = cellRtv;

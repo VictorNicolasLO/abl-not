@@ -225,6 +225,7 @@ namespace AblOverlay
             add("TauDown", "Release time, scene gets darker (s per 4x change)", "Temporal", "float", 0, 0, 5, null);
             add("LutSyncReadback", "Wait for each measurement (lowest latency)", "LUT", "bool", 1, 0, 1, null);
             add("LutPollNoWait", "Don't sleep between frames (busy-poll, uses a CPU core)", "LUT", "bool", 0, 0, 1, null);
+            add("LutMeasHz", "Measurements per second (0 = every frame)", "LUT", "float", 0, 0, 60, null);
             add("LutMaxHz", "Max ramp updates per second", "LUT", "float", 60, 1, 480, null);
             add("LutMinChange", "Skip ramp updates smaller than (nits)", "LUT", "float", 2, 0, 50, null);
             return l;

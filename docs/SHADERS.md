@@ -59,3 +59,7 @@ Normal operation uses your attack/release times (set them to 0 for fully immedia
 The number row of the debug bars now also shows, to the right of the window / curve_like / mean numbers: **green** = input fps (frames the game produced, as seen by the desktop capture), **cyan** = output fps (frames the overlay presented), **red** = processing delay in ms (from the captured frame to the end of Present). They update once per second.
 
 The debug bars are now labelled: a legend to the right of the five bars (MEAN, ALLOWED = curve_like, PEAK, AREA, BY MEAN) and a name under each number (WINDOW, ALLOWED, MEAN, FPS IN, FPS OUT, DELAY MS).
+
+## LUT mode: measurement rate
+
+`Measurements per second` (LUT group, 0 = every frame, the old behaviour) limits how often LUT mode captures and measures the screen. At 1 or 2 per second the GPU/CPU work is almost nothing; between measurements the linear follower keeps moving the ramp at `Max ramp updates per second`, so long attack/release times stay smooth. Shader overlay mode is not affected.
