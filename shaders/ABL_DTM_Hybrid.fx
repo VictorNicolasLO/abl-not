@@ -69,7 +69,8 @@ uniform bool HueClip < ui_category = "Color application"; ui_label = "Hue-preser
 uniform int EstimationMode < ui_category = "Window estimation"; ui_label = "Method"; ui_type = "combo"; ui_items = "Mean brightness (stable)\0Area above thresholds\0Both (most conservative)\0Equivalent window (mean / peak)\0"; ui_tooltip = "Mean: ABL from the average brightness of the frame. Area: how much of the screen is above 2 brightness levels, looked up in your profile. Both: lowest of mean and area. Equivalent window: window size = mean / peak (the size of a window at peak brightness that has the same energy), looked up in your profile."; > = 0;
 uniform float Thr1 < ui_category = "Window estimation"; ui_label = "Area threshold 1 (nits)"; ui_type = "drag"; ui_min = 50.0; ui_max = 2000.0; > = 250.0;
 uniform float Thr2 < ui_category = "Window estimation"; ui_label = "Area threshold 2 (nits)"; ui_type = "drag"; ui_min = 50.0; ui_max = 3000.0; > = 500.0;
-uniform float OutputFeedback < ui_category = "Window estimation"; ui_label = "Estimate on output (feedback)"; ui_tooltip = "The panel's ABL reacts to the brightness actually displayed, which the lift raises. 0 = measure the game's image (old behavior). 1 = measure the lifted image (uses last frame's curve), so the estimate matches what the panel sees. Values between blend. High values can settle at a dimmer allowed peak in bright scenes: that is the real behavior of the panel."; ui_type = "slider"; ui_min = 0.0; ui_max = 1.0; > = 0.0;
+uniform float OutputFeedback < ui_category = "Window estimation"; ui_label = "Estimate on the displayed (lifted) image: solved"; ui_tooltip = "The panel's ABL reacts to the brightness actually displayed, which the lift raises. 0 = measure the game's image (old behavior). 1 = measure the lifted image (uses last frame's curve), so the estimate matches what the panel sees. Values between blend. High values can settle at a dimmer allowed peak in bright scenes: that is the real behavior of the panel."; ui_type = "slider"; ui_min = 0.0; ui_max = 1.0; > = 1.0;
+uniform float FeedbackIters < ui_category = "Window estimation"; ui_label = "Solve iterations (max 8)"; ui_tooltip = "How many times the allowed peak is re-solved against the lifted image per frame. It usually converges in 2-4."; ui_type = "slider"; ui_min = 1.0; ui_max = 8.0; > = 8.0;
 uniform bool UsePowerWeights < ui_category = "Window estimation"; ui_label = "Power-weighted brightness (instead of luma)"; ui_tooltip = "Measures brightness as (R*wR + G*wG + B*wB) / (wR + wG + wB) nits, so you can weight the channels by how much power each emitter costs on your panel. Weights are normalised, so white measures the same as with luma."; > = false;
 uniform float WeightR < ui_category = "Window estimation"; ui_label = "Power weight R"; ui_type = "slider"; ui_min = 0.0; ui_max = 1.5; > = 0.2627;
 uniform float WeightG < ui_category = "Window estimation"; ui_label = "Power weight G"; ui_type = "slider"; ui_min = 0.0; ui_max = 1.5; > = 0.6780;
@@ -106,6 +107,8 @@ sampler2D sDownHY   { Texture = texDownHY; MinFilter = LINEAR; MagFilter = LINEA
 texture2D texStateHY { Width = 1; Height = 1; Format = RGBA32F; };
 sampler2D sStateHY   { Texture = texStateHY; MinFilter = POINT; MagFilter = POINT; MipFilter = POINT; };
 texture2D texCurveLikeHY { Width = 1; Height = 1; Format = RGBA32F; };
+texture2D texSolveHY { Width = 1; Height = 1; Format = RGBA32F; };
+sampler2D sSolveHY { Texture = texSolveHY; MinFilter = POINT; MagFilter = POINT; MipFilter = POINT; };
 texture2D texFlkHY { Width = 1; Height = 1; Format = RGBA32F; };
 sampler2D sFlkHY { Texture = texFlkHY; MinFilter = POINT; MagFilter = POINT; MipFilter = POINT; };
 texture2D texFlkPrevHY { Width = 1; Height = 1; Format = RGBA32F; };
@@ -464,10 +467,6 @@ float3 ToneCurve(float3 x, float curveLike, float pk)
 // ---------------- Passes ----------------
 float4 PS_Down(float4 vpos : SV_Position, float2 uv : TEXCOORD) : SV_Target
 {
-    // Last frame's allowed peak, used to predict the lifted image when OutputFeedback > 0
-    float4 stPrev = tex2Dlod(sStateHY, float4(0.5, 0.5, 0, 0));
-    float  clPrev = max(tex2Dlod(sCurveLikeHY, float4(0.5, 0.5, 0, 0)).x, 1.0);   // last frame's value
-    float  pkPrev = tex2Dlod(sCurveLikeHY, float4(0.5, 0.5, 0, 0)).y;
     float3 wp     = float3(WeightR, WeightG, WeightB);
     wp /= max(wp.x + wp.y + wp.z, 1e-4);
 
@@ -478,12 +477,6 @@ float4 PS_Down(float4 vpos : SV_Position, float2 uv : TEXCOORD) : SV_Target
         float2 o = ((float2(ix, iy) + 0.5) / 4.0 - 0.5) / 64.0;
         float3 n = ToNits(tex2Dlod(ReShade::BackBuffer, float4(uv + o, 0, 0)).rgb);
         float  m = UsePowerWeights ? dot(n, wp) : dot(n, LUMA);
-        if (OutputFeedback > 0.0)
-        {
-            float Y  = dot(n, LUMA);
-            float Yo = ToneCurve(float3(Y, Y, Y), clPrev, pkPrev).x;
-            m = lerp(m, m * (Yo / max(Y, 1e-4)), OutputFeedback);
-        }
         m = clamp(m, 0.0, 10000.0);
         sum += float4(m, (m > Thr1) ? 1.0 : 0.0, (m > Thr2) ? 1.0 : 0.0, clamp(max(n.r, max(n.g, n.b)), 0.0, 10000.0));   // .a = raw brightest channel (hybrid peak)
     }
@@ -515,12 +508,55 @@ float4 PS_Smooth(float4 vpos : SV_Position, float2 uv : TEXCOORD) : SV_Target
     return r;
 }
 
+// Solves c = F(c): the allowed peak consistent with the load of the image AFTER the lift built for c (the panel's ABL sees the lifted image).
+// F is non-decreasing in c, so plain iteration from the previous solution is monotone and keeps its branch (hysteresis).
+// Uses the 16x16 mip of the measurement; the coarse change is added to the fine measurement so the estimate stays unbiased.
+float4 PS_Solve(float4 vpos : SV_Position, float2 uv : TEXCOORD) : SV_Target
+{
+    float4 st = tex2Dlod(sStateHY, float4(0.5, 0.5, 0, 0));
+    float  f0 = GetCurveLike(st);
+    float  D  = DisplayPeak;
+    if (OutputFeedback <= 0.001 || CurveLikeOverride > 0.0 || f0 >= D - 1.0) return float4(f0, 0.0, 0.0, 1.0);
+
+    float pk = tex2Dlod(sCurveLikeHY, float4(0.5, 0.5, 0, 0)).y;
+    if (pk <= 0.0) pk = st.w;
+    float cprev = tex2Dlod(sFolPrevHY, float4(0.5, 0.5, 0, 0)).z;
+    float c = (cprev > 0.0) ? min(cprev, f0) : f0;
+
+    float rs = 0.0, r1 = 0.0, r2 = 0.0;
+    [loop] for (int i = 0; i < 256; i++)
+    {
+        float m = tex2Dlod(sDownHY, float4((float2(i % 16, i / 16) + 0.5) / 16.0, 0, 2)).r;
+        rs += m; r1 += (m > Thr1) ? 1.0 : 0.0; r2 += (m > Thr2) ? 1.0 : 0.0;
+    }
+    [loop] for (int it = 0; it < 8; it++)
+    {
+        if (float(it) >= FeedbackIters) break;
+        float ls = 0.0, l1 = 0.0, l2 = 0.0;
+        [loop] for (int j = 0; j < 256; j++)
+        {
+            float4 cell = tex2Dlod(sDownHY, float4((float2(j % 16, j / 16) + 0.5) / 16.0, 0, 2));
+            float  a  = max(cell.a, 1e-3);
+            float  Yo = ToneCurve(float3(a, a, a), c, pk).x;
+            float  mm = lerp(cell.r, cell.r * Yo / a, OutputFeedback);
+            ls += mm; l1 += (mm > Thr1) ? 1.0 : 0.0; l2 += (mm > Thr2) ? 1.0 : 0.0;
+        }
+        float4 st2 = float4(st.x + (ls - rs) / 256.0, st.y + (l1 - r1) / 256.0, st.z + (l2 - r2) / 256.0,
+                            lerp(st.w, ToneCurve(float3(st.w, st.w, st.w), c, pk).x, OutputFeedback));
+        float cn = min(GetCurveLike(st2), f0);
+        bool done = abs(log(max(cn, 1.0) / max(c, 1.0))) < 0.002;
+        c = cn;
+        if (done) break;
+    }
+    return float4(c, 0.0, 0.0, 1.0);
+}
+
 // flicker detector: counts big up/down steps of the (raw) allowed peak; x = damped (0/1), y = pivot (log), z = direction, w = score
 float4 PS_Flicker(float4 vpos : SV_Position, float2 uv : TEXCOORD) : SV_Target
 {
     float4 f = tex2Dlod(sFlkPrevHY, float4(0.5, 0.5, 0, 0));
     if (!AntiFlicker || !LinearFollow) return float4(0.0, 0.0, 0.0, 0.0);
-    float lt = log(max(GetCurveLike(tex2Dlod(sStateHY, float4(0.5, 0.5, 0, 0))), 1.0));
+    float lt = log(max(tex2Dlod(sSolveHY, float4(0.5, 0.5, 0, 0)).x, 1.0));
     float dt = frametime * 0.001;
     float swing = FlickerSwing * 0.6931472;
     float pivot = f.y, dir = f.z, score = max(0.0, f.w - dt * FlickerCount / max(FlickerWindow, 0.05));
@@ -550,14 +586,14 @@ float4 PS_CopyFlk(float4 vpos : SV_Position, float2 uv : TEXCOORD) : SV_Target
 float4 PS_CurveLike(float4 vpos : SV_Position, float2 uv : TEXCOORD) : SV_Target
 {
     float4 st = tex2Dlod(sStateHY, float4(0.5, 0.5, 0, 0));
-    float  ct = GetCurveLike(st);
-    if (!LinearFollow) return float4(ct, st.w, 0.0, 1.0);
+    float  ct = tex2Dlod(sSolveHY, float4(0.5, 0.5, 0, 0)).x;
+    if (!LinearFollow) return float4(ct, st.w, ct, 1.0);
 
     float4 fp = tex2Dlod(sFolPrevHY, float4(0.5, 0.5, 0, 0));
-    if (fp.x <= 0.0) return float4(ct, st.w, 0.0, 1.0);
+    if (fp.x <= 0.0) return float4(ct, st.w, ct, 1.0);
     float4 pr = tex2Dlod(sPrevHY, float4(0.5, 0.5, 0, 0));
     if (SceneCut && abs(st.x - pr.x) > SceneCutThreshold * max(pr.x, 10.0))
-        return float4(ct, st.w, 0.0, 1.0);
+        return float4(ct, st.w, ct, 1.0);
 
     // constant-speed follower in log brightness; time = seconds for a 4x change
     float dt   = frametime * 0.001;
@@ -575,7 +611,7 @@ float4 PS_CurveLike(float4 vpos : SV_Position, float2 uv : TEXCOORD) : SV_Target
     float tauPk = damped > 0.5 ? max(TauPeakRelease, FlickerRelease) : TauPeakRelease;
     float stpP = (tauPk <= 0.0) ? 1e4 : LN4 * dt / tauPk;
     float ps = (pk >= fp.y) ? pk : exp(lq + clamp(lp - lq, -stpP, 0.0));
-    return float4(cs, ps, 0.0, 1.0);
+    return float4(cs, ps, ct, 1.0);
 }
 
 float4 PS_Copy(float4 vpos : SV_Position, float2 uv : TEXCOORD) : SV_Target
@@ -700,6 +736,7 @@ technique ABL_Hybrid
 {
     pass Down   { VertexShader = PostProcessVS; PixelShader = PS_Down;   RenderTarget = texDownHY; }
     pass Smooth { VertexShader = PostProcessVS; PixelShader = PS_Smooth; RenderTarget = texStateHY; }
+    pass Solve  { VertexShader = PostProcessVS; PixelShader = PS_Solve; RenderTarget = texSolveHY; }
     pass Flicker { VertexShader = PostProcessVS; PixelShader = PS_Flicker; RenderTarget = texFlkHY; }
     pass CurveLike { VertexShader = PostProcessVS; PixelShader = PS_CurveLike; RenderTarget = texCurveLikeHY; }
     pass CopyFol { VertexShader = PostProcessVS; PixelShader = PS_CopyFol; RenderTarget = texFolPrevHY; }
