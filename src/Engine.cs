@@ -146,7 +146,9 @@ namespace AblOverlay
         }
 
         // ---------------- GPU helpers ----------------
-        static IntPtr dev, ctx;
+        // per thread: the engine (overlay or LUT) and the test-pattern window run on different threads, each with its own D3D device
+        [ThreadStatic] static IntPtr dev;
+        [ThreadStatic] static IntPtr ctx;
         static IntPtr MakeTex(int w, int h, uint fmt, int mips, uint bind, uint misc)
         {
             TD d = new TD { W = (uint)w, H = (uint)h, Mip = (uint)mips, Arr = 1, Fmt = fmt, SC = 1, Usage = 0, Bind = bind, Misc = misc }; IntPtr t;

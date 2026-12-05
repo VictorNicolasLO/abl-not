@@ -199,7 +199,7 @@ float4 main(float4 pos : SV_Position) : SV_Target
                 PatAuto = false; PatIndex = 0;
                 Action<int> setIdx = i => { adhoc = 0; idx = Math.Max(0, Math.Min(wins.Count - 1, i)); black = false; capBeeped = false; phaseStart = sw.Elapsed.TotalSeconds; };
                 setIdx(0);
-                while (!patQuit && !Quit)
+                while (!patQuit && (!Quit || PatVerify))   // a verify run keeps going when the engine restarts
                 {
                     while (Native.PeekMessageW(out MSG msg, IntPtr.Zero, 0, 0, 1)) { Native.TranslateMessage(ref msg); Native.DispatchMessageW(ref msg); }
                     int cmd = patCmd; patCmd = 0;
