@@ -19,6 +19,15 @@ namespace AblOverlay
         public double Pct, Nits;          // window size (% of the screen) and commanded level (0 = black)
         public int Color;                 // 0 white, 1 red, 2 green, 3 blue
         public double Settle;             // seconds at the start of a hold that are not measured
+        // Calibration V2 additions
+        public bool Comp;                 // compensation ON during this step (verify / flicker phases)
+        public double Bg;                 // white background level (nits) around the window
+        public int Exp;                   // exposure class (0 = base, 1 = 4x, 2 = 16x): the phone changes exposure in the black gap before
+        public double Mul = 1;            // exposure multiplier of that class
+        public string Params = "";        // "Name=value;Name=value" applied when the step starts ("restore" puts the user's values back)
+        public double PctMax, Period;     // anim: the load square grows PctMin(Pct) <-> PctMax with this period (triangle)
+        public double RefPct, RefLevel;   // anim: fixed reference patch in the centre
+        public int ParamSet;              // flicker candidate index
     }
 
     public class VideoFrame { public double T, Exp, Iso = 100, R, G, B; public double Sat; }
@@ -33,7 +42,10 @@ namespace AblOverlay
         public double ClockOffset, ClockDrift, SyncQuality;
         public double Linearity = double.NaN;
         public List<string> Notes = new List<string>();
+        public VideoCtx Ctx;
     }
+
+    public class VideoCtx { public Func<VideoStep, int, double> Steady; public double NitsPerS; public Func<VideoFrame, double> ScriptTime; public List<VideoFrame> Frames; public Func<VideoFrame, int, double> Sig; }
 
     public static class VideoScript
     {
@@ -178,20 +190,35 @@ namespace AblOverlay
             if (Math.Abs(k - 1) > 5e-4) { res.Error = "The phone and PC clocks drift by " + ((k - 1) * 1e6).ToString("0") + " ppm; run again."; return res; }
             N.Add("clock offset " + (a * 1000).ToString("0") + " ms, drift " + ((k - 1) * 1e6).ToString("0") + " ppm, sync match " + res.SyncQuality.ToString("0.00"));
             Func<VideoFrame, double> st = f => a + k * f.T;
+            // exposure classes: a 2 % / 200 nit link patch is shown in every class; its level (per second of exposure) ties the classes together
+            var scale = new Dictionary<int, double>();
+            {
+                var lv = new Dictionary<int, List<double>>();
+                foreach (var ls in sc.Where(x => x.Kind == "link"))
+                {
+                    var v = new List<double>();
+                    foreach (var f in fr) { double ts = st(f); if (ts >= ls.T + 0.25 && ts + f.Exp <= ls.T + ls.Dur - 0.03) v.Add(sig(f, 1)); }
+                    if (v.Count >= 3) { if (!lv.ContainsKey(ls.Exp)) lv[ls.Exp] = new List<double>(); lv[ls.Exp].AddRange(v); }
+                }
+                if (lv.ContainsKey(0)) { double r0 = Median(lv[0]); foreach (var kv in lv) { double sc1 = Median(kv.Value) / r0; scale[kv.Key] = sc1; if (kv.Key > 0) N.Add("exposure class " + kv.Key + " scale " + sc1.ToString("0.000") + (Math.Abs(Math.Log(sc1)) > 0.1 ? " (the camera does not follow the exposure change exactly)" : "")); } }
+            }
+            var stepT = sc.Select(x => x.T).ToArray();
+            Func<double, int> expAt = t => { int lo = 0, hi = sc.Count - 1; while (lo < hi) { int mid = (lo + hi + 1) / 2; if (stepT[mid] <= t) lo = mid; else hi = mid - 1; } return sc[lo].Exp; };
+            Func<VideoFrame, int, double> sigS = (f, c) => { double v = sig(f, c); return scale.TryGetValue(expAt(st(f)), out double q) && q > 0 ? v / q : v; };
 
             // steady value of a hold: median of the frames fully inside its measured part
             Func<VideoStep, int, double> steady = (s, c) =>
             {
                 var v = new List<double>(); var vv = new List<double>();
                 double t0 = s.T + s.Settle, t1 = s.T + s.Dur - 0.03;
-                foreach (var f in fr) { double ts = st(f); if (ts >= t0 && ts + f.Exp <= t1) { v.Add(sig(f, c)); } }
+                foreach (var f in fr) { double ts = st(f); if (ts >= t0 && ts + f.Exp <= t1) { v.Add(sigS(f, c)); } }
                 if (v.Count < 4) return double.NaN;
                 int h = v.Count / 2; double m1 = Median(v.Take(h).ToList()), m2 = Median(v.Skip(h).ToList()), m = Median(v);
                 double mad = 1.4826 * Median(v.Select(x => Math.Abs(x - m)).ToList()), se = mad / Math.Sqrt(Math.Max(1, h)) * 1.6;
                 if (m > 0 && Math.Abs(m1 - m2) / m > 0.015 && Math.Abs(m1 - m2) > 4 * se)
                 {   // still settling: take the value the exponential is heading to
                     var tt = new List<double>(); var yy = new List<double>();
-                    foreach (var f in fr) { double ts = st(f); if (ts >= s.T + 0.05 && ts + f.Exp <= s.T + s.Dur - 0.03) { tt.Add(ts); yy.Add(sig(f, c)); } }
+                    foreach (var f in fr) { double ts = st(f); if (ts >= s.T + 0.05 && ts + f.Exp <= s.T + s.Dur - 0.03) { tt.Add(ts); yy.Add(sigS(f, c)); } }
                     if (FitStep(tt, yy, s.T, 0.0167, out double ta, out double dd, out double rr, out double aa, out double yinf) && ta < s.Dur * 0.6 && Math.Abs(yinf - m) / m < 0.25) m = yinf;
                 }
                 if (m > 0 && Math.Abs(m1 - m2) / m > 0.03 && Math.Abs(m1 - m2) > 4 * se) N.Add(s.Group + " " + s.Pct.ToString("0.#") + " %: not settled (" + (100 * Math.Abs(m1 - m2) / m).ToString("0.0") + " % drift)");
@@ -207,7 +234,7 @@ namespace AblOverlay
             double steady2(VideoStep s)
             {
                 var v = new List<double>(); double t0 = s.T + 0.2, t1 = s.T + s.Dur - 0.03;
-                foreach (var f in fr) { double ts = st(f); if (ts >= t0 && ts + f.Exp <= t1) v.Add(sig(f, 1)); }
+                foreach (var f in fr) { double ts = st(f); if (ts >= t0 && ts + f.Exp <= t1) v.Add(sigS(f, 1)); }
                 return v.Count >= 3 ? Median(v) : double.NaN;
             }
             if (lx.Count >= 4)
@@ -237,6 +264,7 @@ namespace AblOverlay
             double n0b = !double.IsNaN(s500) && s500 > 0 ? 500 * ref0 / s500 : double.NaN;
             if (double.IsNaN(n0)) { res.Error = "No usable 200 nit reference."; return res; }
             if (!double.IsNaN(n0b) && n0 > 600 && Math.Abs(n0b - n0) / n0 > 0.08) N.Add("Warning: the 200 and 500 nit references disagree (" + n0.ToString("0") + " vs " + n0b.ToString("0") + " nits at " + ws[0] + " %).");
+            res.Ctx = new VideoCtx { Steady = steady, NitsPerS = 200.0 / s200, ScriptTime = st, Frames = fr, Sig = sigS };
             N.Add("smallest window peak " + n0.ToString("0") + " nits");
             for (int i = 0; i < ws.Length; i++) res.Profile.Points.Add(new CalibPoint { Pct = ws[i], Rel = rel[i], Nits = n0 * rel[i], Measured = n0 * rel[i] });
             res.Profile.Windows = ws; res.Profile.Notes.AddRange(N);
@@ -274,7 +302,7 @@ namespace AblOverlay
             foreach (var s in sc.Where(x => x.Kind == "dyn"))
             {
                 var ts = new List<double>(); var ys = new List<double>();
-                foreach (var f in fr) { double t = st(f); if (t >= s.T + 0.05 && t + f.Exp <= s.T + s.Dur - 0.02) { ts.Add(t); ys.Add(sig(f, 1)); } }
+                foreach (var f in fr) { double t = st(f); if (t >= s.T + 0.05 && t + f.Exp <= s.T + s.Dur - 0.02) { ts.Add(t); ys.Add(sigS(f, 1)); } }
                 if (s.Group == "down" && s.Dur < 4) continue;   // the 2 % holds before a rise are only the starting level
                 if (FitStep(ts, ys, s.T, frameDt, out double tau, out double dly, out double rms, out double amp, out double yinf))
                 {

@@ -43,6 +43,7 @@ namespace AblOverlay
         public string VerifyLevels { get; set; } = "60, 120, 200";               // nits of the white windows
         public string ChannelWeights { get; set; } = "0.3333,0.3333,0.3333";   // power weights of R, G, B (sum 1), fitted by Calibrate > Fit channel weights
         public bool UseChannelWeights { get; set; } = false;
+        public bool Cal2Quick { get; set; } = false;
         public bool PatternAdaptive { get; set; } = true;   // the PC picks the window sizes while measuring (white runs): few seed windows, then only where the curve bends
         public double AdaptiveTolPct { get; set; } = 2;     // adaptive: split a gap when the measured middle differs from the prediction by more than this (lower = more points)
         public int AdaptiveMethod { get; set; } = 3;         // 0 curve bends, 1 step size, 2 both, 3 error budget
