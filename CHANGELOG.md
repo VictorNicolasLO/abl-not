@@ -4,6 +4,8 @@
 
 New setting `SnapStep` (Temporal): when the allowed brightness is further than this fraction from the value being followed (0.25 = 25 %), the smoothing is skipped and the compensation follows at once; smaller changes keep the attack/release smoothing. 0 = off (default). Calibration V2's flicker test now also tries 25 %.
 
+Optional checkbox **Near-point transitions** (`NearSlow`, Temporal): one smooth curve of the size of the change. Tiny changes use your attack/release, medium ones fade up to `NearSlowFactor` times longer (default 2.5), and changes beyond about 1.3 times the snap threshold (`SnapStep`, 0.4 when it is 0) are followed at once. Off by default. Also tried by Calibration V2's flicker test.
+
 ## Calibration V2 (experimental branch, untested on real hardware)
 
 One mode: press **Calibrate V2** on the PC, then Start in the phone app (the PC decides what to show). About 10 minutes, no further input:

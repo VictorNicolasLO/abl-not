@@ -38,8 +38,18 @@ namespace AblOverlay
             else { Damped = false; Score = 0; Dir = 0; }
             if (Damped) { tauD = Math.Max(tauD, fRel); tauR = Math.Max(tauR, fRel); }
             if (nowMs < BoostUntil) { double cs = P("CutSpeed", 0.15); tauU *= cs; tauD *= cs; tauR *= cs; }
-            double snap = P("SnapStep", 0);
-            if (snap > 0.001 && !Damped && Math.Abs(lt - ls) >= Math.Log(1 + snap))
+            double snap = P("SnapStep", 0), dist = Math.Abs(lt - ls);
+            bool nearOn = P("NearSlow", 0) > 0.5;
+            if (nearOn)
+            {   // one smooth curve of the size of the change: normal smoothing for tiny changes, a longer fade for medium ones, and (fading out from the threshold) an instant jump for big ones
+                double th = Math.Log(1 + (snap > 0.001 ? snap : 0.4)), mult = Math.Max(1.0, P("NearSlowFactor", 2.5));
+                if (!Damped && dist >= 1.3 * th) { FT = tRaw; FPk = rPkc; return; }
+                double bump = dist < th ? Math.Sin(Math.PI * dist / th) : 0;
+                double u = Math.Min(1, Math.Max(0, (dist - th) / (0.3 * th))), fade = 1 - u * u * (3 - 2 * u);
+                double k = (1 + (mult - 1) * bump) * (Damped ? 1 : fade);
+                tauU *= k; tauD *= k;
+            }
+            else if (snap > 0.001 && !Damped && dist >= Math.Log(1 + snap))
             {   // a big change (far from the followed value, which also catches many small steps adding up): follow at once; small ones keep the smoothing
                 FT = tRaw; FPk = rPkc; return;
             }

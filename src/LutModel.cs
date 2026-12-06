@@ -303,6 +303,8 @@ namespace AblOverlay
             add("TauUp", "Attack time, scene gets brighter (s per 4x change)", "Temporal", "float", 0, 0, 3, null);
             add("TauDown", "Release time, scene gets darker (s per 4x change)", "Temporal", "float", 0, 0, 5, null);
             add("SnapStep", "Snap on big changes: change (as a fraction, 0.25 = 25 %) from which the smoothing is skipped, 0 off", "Temporal", "float", 0, 0, 2, null);
+            add("NearSlow", "Near-point transitions: longer fade for medium changes, instant for big ones (uses the snap threshold, 0.4 if that is off)", "Temporal", "bool", 0, 0, 1, null);
+            add("NearSlowFactor", "Near-point transitions: longest fade, times your attack/release time", "Temporal", "float", 2.5, 1, 6, null);
             add("CutMode", "Scene cut: 0 off, 1 snap to the new level, 2 speed up the fade", "Scene cut", "int", 0, 0, 2, new[] { "Off", "Snap on a cut", "Speed up on a cut" });
             add("CutStruct", "Structure change needed (stops)", "Scene cut", "float", 0.75, 0.3, 2, null);
             add("CutFrac", "Share of the picture that must change", "Scene cut", "float", 0.4, 0.1, 0.9, null);

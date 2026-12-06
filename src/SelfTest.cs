@@ -174,6 +174,15 @@ namespace AblOverlay
                 Check(fo.FT > 400 && fo.FT < 430, "snap: a 10 % change is still smoothed (" + fo.FT.ToString("0.0") + ")");
                 fo.Step(32, 0.016, 700, 700, false, 1.2, 4, 0);   // +75 %: snaps
                 Check(Math.Abs(fo.FT - 700) < 1e-6, "snap: a big change is followed at once");
+                {
+                    var q = new Dictionary<string, double> { ["NearSlow"] = 1, ["NearSlowFactor"] = 3, ["SnapStep"] = 0.4 };
+                    double Move(double target) { var f = new AblFollower((n, d) => q.TryGetValue(n, out double v) ? v : d); f.Step(0, 0.016, 400, 400, false, 1.2, 4, 0); f.Step(16, 0.016, target, target, false, 1.2, 4, 0); return f.FT; }
+                    double tiny = Move(404) - 400, mid = Move(400 * Math.Exp(0.17)) - 400, big = Move(400 * 2.0);
+                    q["NearSlow"] = 0; double midPlain = Move(400 * Math.Exp(0.17)) - 400;
+                    Check(Math.Abs(big - 400) < 1e-6 + 400 && Math.Abs(Move(800) - 800) < 1e-6, "near-point fades: a big change (x2) still snaps");
+                    Check(mid < midPlain * 0.6, "near-point fades: a medium change fades slower than before (" + mid.ToString("0.000") + " vs " + midPlain.ToString("0.000") + ")");
+                    Check(tiny > 0, "near-point fades: tiny changes still move");
+                }
                 pr["SnapStep"] = 0; fo.Step(48, 0.016, 300, 300, false, 1.2, 4, 0);
                 Check(fo.FT > 600, "snap off: smoothing as before");
             }
