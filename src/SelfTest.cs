@@ -168,6 +168,16 @@ namespace AblOverlay
         static void Cal2Tests()
         {
             {
+                var pr = new Dictionary<string, double> { ["TauUp"] = 1.2, ["TauDown"] = 4, ["SnapStep"] = 0.25 };
+                var fo = new AblFollower((n, d) => pr.TryGetValue(n, out double v) ? v : d); fo.Step(0, 0.016, 400, 400, false, 1.2, 4, 0);
+                fo.Step(16, 0.016, 440, 440, false, 1.2, 4, 0);   // +10 %: smoothed
+                Check(fo.FT > 400 && fo.FT < 430, "snap: a 10 % change is still smoothed (" + fo.FT.ToString("0.0") + ")");
+                fo.Step(32, 0.016, 700, 700, false, 1.2, 4, 0);   // +75 %: snaps
+                Check(Math.Abs(fo.FT - 700) < 1e-6, "snap: a big change is followed at once");
+                pr["SnapStep"] = 0; fo.Step(48, 0.016, 300, 300, false, 1.2, 4, 0);
+                Check(fo.FT > 600, "snap off: smoothing as before");
+            }
+            {
                 var sc = Cal2Script.Build(1000, TW, TP, new Cal2Opts());
                 bool mono = true; for (int i = 1; i < sc.Count; i++) if (Math.Abs(sc[i].T - (sc[i - 1].T + sc[i - 1].Dur)) > 1e-6) mono = false;
                 Check(mono && sc.Count > 100, "v2 script: contiguous timeline, " + sc.Count + " steps, " + VideoScript.Total(sc).ToString("0") + " s");

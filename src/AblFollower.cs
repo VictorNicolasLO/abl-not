@@ -38,6 +38,11 @@ namespace AblOverlay
             else { Damped = false; Score = 0; Dir = 0; }
             if (Damped) { tauD = Math.Max(tauD, fRel); tauR = Math.Max(tauR, fRel); }
             if (nowMs < BoostUntil) { double cs = P("CutSpeed", 0.15); tauU *= cs; tauD *= cs; tauR *= cs; }
+            double snap = P("SnapStep", 0);
+            if (snap > 0.001 && !Damped && Math.Abs(lt - ls) >= Math.Log(1 + snap))
+            {   // a big change (far from the followed value, which also catches many small steps adding up): follow at once; small ones keep the smoothing
+                FT = tRaw; FPk = rPkc; return;
+            }
             double tau = lt < ls ? tauU : tauD, stp = tau <= 0 ? 1e4 : ln4 * dt / tau;
             FT = Math.Exp(ls + Math.Max(-stp, Math.Min(stp, lt - ls)));
             if (rPkc >= FPk || tauR <= 0) FPk = rPkc;

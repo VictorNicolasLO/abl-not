@@ -40,6 +40,7 @@ namespace AblOverlay
                 mk("fast follow (0.6 s / 2 s)", "TauUp=0.6;TauDown=2;TauPeakRelease=0;LinearFollow=1;AntiFlicker=0"),
                 mk("medium (1.2 s / 4 s)", "TauUp=1.2;TauDown=4;TauPeakRelease=0;LinearFollow=1;AntiFlicker=0"),
                 mk("slow (2.5 s / 8 s)", "TauUp=2.5;TauDown=8;TauPeakRelease=0;LinearFollow=1;AntiFlicker=0"),
+                mk("medium + snap big changes (25%)", "TauUp=1.2;TauDown=4;TauPeakRelease=0;LinearFollow=1;AntiFlicker=0;SnapStep=0.25"),
                 mk("medium + anti-flicker", "TauUp=1.2;TauDown=4;TauPeakRelease=0;LinearFollow=1;AntiFlicker=1;FlickerSwing=0.6;FlickerCount=3;FlickerWindow=2.5;FlickerRelease=3")
             };
         }
@@ -214,7 +215,7 @@ namespace AblOverlay
         public static volatile bool Armed, Running; public static List<VideoStep> Script; public static string Phase = ""; public static Cal2Result Last; public static string LastFolder = "";
         public static readonly ConcurrentQueue<string> PhoneCmds = new ConcurrentQueue<string>();
         static readonly Dictionary<string, double> saved = new Dictionary<string, double>(); static bool enabledBefore = true; static int lastExp = 0, lastIdx = -1;
-        static readonly string[] touched = { "TauUp", "TauDown", "TauPeakRelease", "LutMeasHz", "AntiFlicker", "LinearFollow", "FlickerSwing", "FlickerCount", "FlickerWindow", "FlickerRelease" };
+        static readonly string[] touched = { "TauUp", "TauDown", "TauPeakRelease", "LutMeasHz", "AntiFlicker", "LinearFollow", "FlickerSwing", "FlickerCount", "FlickerWindow", "FlickerRelease", "SnapStep" };
 
         public static volatile bool V2;   // the script in VidScript is a V2 script (the stream goes to the V2 analyzer)
         public static void Prepare(Config cfg)
