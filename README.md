@@ -63,7 +63,6 @@ LUT mode can also use the **Classic 5-point profile** (2/10/25/50/100 %): Parame
 Download the latest zip from [Releases](../../releases), unzip anywhere and run `abl-not.exe`. Settings are saved next to the exe (`abl-not.json`).
 
 * `abl-not-win-x64.zip` – self-contained, nothing to install
-* `abl-not-win-x64-small-needs-dotnet8.zip` – small, needs the [.NET 8 runtime](https://dotnet.microsoft.com/download/dotnet/8.0)
 
 Windows SmartScreen may warn about an unsigned exe; the full source is here and CI builds the release.
 

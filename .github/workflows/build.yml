@@ -21,9 +21,6 @@ jobs:
       - name: Publish (self-contained, single file)
         run: dotnet publish abl-not.csproj -c Release -r win-x64 -p:SourceRevisionId=${{ github.sha }} --self-contained true -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o dist/abl-not
 
-      - name: Publish (small, needs .NET 8 runtime)
-        run: dotnet publish abl-not.csproj -c Release -r win-x64 -p:SourceRevisionId=${{ github.sha }} --self-contained false -p:PublishSingleFile=true -p:SmallBuild=true -o dist/abl-not-small
-
       - name: Check every shader transpiles to HLSL
         shell: pwsh
         run: |
@@ -42,8 +39,6 @@ jobs:
         shell: pwsh
         run: |
           Compress-Archive -Path dist/abl-not/* -DestinationPath abl-not-win-x64.zip
-          Compress-Archive -Path dist/abl-not-small/* -DestinationPath abl-not-win-x64-small-needs-dotnet8.zip
-          Compress-Archive -Path shaders/*.fx -DestinationPath ABL_DTM-reshade-shaders.zip
 
       - uses: actions/upload-artifact@v4
         with:
@@ -68,7 +63,7 @@ jobs:
           git tag -f "$T" "${{ github.sha }}"
           git push -f origin "refs/tags/$T"
           gh release delete "$T" -y -R "${{ github.repository }}" || true
-          gh release create "$T" abl-not-win-x64.zip abl-not-win-x64-small-needs-dotnet8.zip ABL_DTM-reshade-shaders.zip -R "${{ github.repository }}" --prerelease --verify-tag \
+          gh release create "$T" abl-not-win-x64.zip -R "${{ github.repository }}" --prerelease --verify-tag \
             -t "Branch build: ${{ github.ref_name }}" -n "Automatic build of branch ${{ github.ref_name }}. sha:${{ github.sha }}"
 
   android:

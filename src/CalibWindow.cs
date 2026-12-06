@@ -104,6 +104,26 @@ namespace AblOverlay
             if (st != lastSt) { lastSt = st; Win.SetWindowTextW(lblPats, st); }
             string vb = run && Engine.PatVerify ? "Stop verify patterns" : "Start verify patterns";
             if (vb != lastVb) { lastVb = vb; if (btnVerify != IntPtr.Zero) Win.SetWindowTextW(btnVerify, vb); }
+            RefreshFoldersIfChanged();
+        }
+        static string lastFolderSig = "";
+        // new photos / folders arrive while the patterns run: keep the list current (and the selection)
+        static void RefreshFoldersIfChanged()
+        {
+            try
+            {
+                if (cbFolder == IntPtr.Zero || !Directory.Exists(CapturesRoot)) return;
+                var sb = new System.Text.StringBuilder();
+                foreach (var d in Directory.GetDirectories(CapturesRoot)) sb.Append(d).Append(':').Append(Directory.GetFiles(d, "*.dng").Length).Append(';');
+                string sig = sb.ToString();
+                if (sig == lastFolderSig) return;
+                lastFolderSig = sig;
+                int fi = (int)Win.SendMessageW(cbFolder, 0x147, IntPtr.Zero, IntPtr.Zero);
+                string keep = fi >= 0 && fi < folders.Count ? folders[fi] : null;
+                FillFolders();
+                if (keep != null) { int k = folders.IndexOf(keep); if (k >= 0) Win.SendMessageW(cbFolder, 0x14E, (IntPtr)k, IntPtr.Zero); }
+            }
+            catch { }
         }
         static string lastBtn = "", lastSt = "", lastVb = "";
 
