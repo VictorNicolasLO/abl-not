@@ -223,7 +223,7 @@ float2 main(float4 pos : SV_Position) : SV_Target
                             sMean = rMean; sPeak = rPeak; sF1 = rF1; sF2 = rF2;
                             if (fresh || solvedC < 0) solvedC = model.SolveCurveLike(grid, gridMax, fPk < 0 ? rPkc : fPk, solvedC, out dMean, out dPeak, out dF1, out dF2, out dIters);   // allowed peak consistent with the lifted image
                             double tRaw = solvedC;
-                            follower.Step(now, dt, tRaw, rPkc, cutNow, tauU, tauD, tauR);
+                            follower.Step(now, dt, tRaw, rPkc, cutNow, tauU, tauD, tauR, rMean);
                             if (cutNow) cutNow = false;
                             fT = follower.FT; fPk = follower.FPk; flkDamped = follower.Damped;
                             sPkc = fPk; target = fT;

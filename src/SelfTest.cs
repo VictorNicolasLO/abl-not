@@ -185,6 +185,13 @@ namespace AblOverlay
                       Check(f2.FT > 400 && f2.FT < 400 * Math.Exp(0.17) - 1, "near-point fades: works with attack/release at 0 (" + f2.FT.ToString("0.0") + ")"); }
                     Check(tiny > 0, "near-point fades: tiny changes still move");
                 }
+                {   // a profile cliff: the scene hardly changes (43 -> 45 nits mean) but the allowed peak falls by 36 %: must fade, not snap
+                    var q = new Dictionary<string, double> { ["NearSlow"] = 1, ["NearSlowFactor"] = 3, ["SnapStep"] = 0.4 };
+                    var f3 = new AblFollower((n, d) => q.TryGetValue(n, out double v) ? v : d); f3.Step(0, 0.016, 658, 80, false, 0, 0, 0, 43); f3.Step(16, 0.016, 419, 80, false, 0, 0, 0, 45);
+                    Check(f3.FT > 600, "cliff: a tiny scene change with a big output change fades (" + f3.FT.ToString("0") + ")");
+                    f3.Step(32, 0.016, 419, 80, false, 0, 0, 0, 200);
+                    Check(Math.Abs(f3.FT - 419) < 1e-6, "cliff: a real scene change (mean x4) still snaps");
+                }
                 pr["SnapStep"] = 0; fo.Step(48, 0.016, 300, 300, false, 1.2, 4, 0);
                 Check(fo.FT > 600, "snap off: smoothing as before");
             }

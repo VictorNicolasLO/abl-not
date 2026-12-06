@@ -4,7 +4,7 @@
 
 New setting `SnapStep` (Temporal): when the allowed brightness is further than this fraction from the value being followed (0.25 = 25 %), the smoothing is skipped and the compensation follows at once; smaller changes keep the attack/release smoothing. 0 = off (default). Calibration V2's flicker test now also tries 25 %.
 
-Optional checkbox **Near-point transitions** (`NearSlow`, Temporal): one smooth curve of the size of the change. Tiny changes use your attack/release, medium ones fade up to `NearSlowFactor` times longer (default 2.5) plus `NearSlowTime` seconds (default 1 s per 4x change, so it works even when attack/release are 0), and changes beyond about 1.3 times the snap threshold (`SnapStep`, 0.4 when it is 0) are followed at once. Off by default. Also tried by Calibration V2's flicker test.
+Optional checkbox **Near-point transitions** (`NearSlow`, Temporal): one smooth curve of the size of the change. Tiny changes use your attack/release, medium ones fade up to `NearSlowFactor` times longer (default 2.5) plus `NearSlowTime` seconds (default 1.5 s per 4x change, so it works even when attack/release are 0); size is judged by the change of the scene mean brightness, not by the change of the allowed peak, so a cliff in the profile fades instead of snapping, and changes beyond about 1.3 times the snap threshold (`SnapStep`, 0.4 when it is 0) are followed at once. Off by default. Also tried by Calibration V2's flicker test.
 
 ## Calibration V2 (experimental branch, untested on real hardware)
 
