@@ -1,5 +1,12 @@
 # Changelog
 
+## Defaults (experimental)
+
+- Near-point transitions are on by default: longest fade 3.5, fade time 2.5 s, far-change speed-up 15, attack/release 0 (LUT mode, Hybrid shader, exported shaders).
+- Default tone curve is Soft clip (LUT mode and the Hybrid / All-in-one shaders).
+- The Anti-flicker and Scene cut groups are hidden from the parameter window (the near-point transitions replace them; their settings are still stored and off by default).
+- The Calibrate V2 button and the "verify patterns" row of the calibration window only show with Experimental features on.
+
 ## Snap on big changes (experimental)
 
 New setting `SnapStep` (Temporal): when the allowed brightness is further than this fraction from the value being followed (0.25 = 25 %), the smoothing is skipped and the compensation follows at once; smaller changes keep the attack/release smoothing. 0 = off (default). Calibration V2's flicker test now also tries 25 %.

@@ -21,6 +21,7 @@ namespace AblOverlay
         static double Cur(Uni u) { return cfg.Params.TryGetValue(u.Name, out double v) ? v : u.Def; }
         static bool Skip(Uni u)
         {
+            if (u.Category == "Anti-flicker" || u.Category == "Scene cut") return true;   // replaced by the near-point transitions; still stored and still off by default
             if (u.Name == "Debug" || u.Name == "frametime" || u.Name.StartsWith("Stat")) return true;
             if (u.Name.Length >= 2 && u.Name[0] == 'P' && char.IsDigit(u.Name[1])) return true;    // monitor profile lives in the main window
             return false;

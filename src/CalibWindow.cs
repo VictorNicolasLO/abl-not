@@ -85,7 +85,7 @@ namespace AblOverlay
                 Native.RegisterClassW(ref wc); registered = true;
             }
             const uint style = 0x00CA0000 | 0x02000000;   // caption, system menu, minimize box, clip children
-            RECT r = new RECT { L = 0, T = 0, R = Gui.S(Profile.WinWidth(N)), B = Gui.S(828 - (cfg.Experimental ? 0 : 44) + 30 * Profile.Rows(N)) };
+            RECT r = new RECT { L = 0, T = 0, R = Gui.S(Profile.WinWidth(N)), B = Gui.S(828 - (cfg.Experimental ? 0 : 84) + 30 * Profile.Rows(N)) };
             Win.AdjustWindowRectEx(ref r, style, false, 0);
             Handle = Native.CreateWindowExW(0, "AblOverlayCalib", "abl-not - calibrate the ABL profile", style, unchecked((int)0x80000000), unchecked((int)0x80000000), r.R - r.L, r.B - r.T, owner, IntPtr.Zero, inst, IntPtr.Zero);
             Win.SendMessageW(Handle, 0x80, (IntPtr)1, Gui.IconBig); Win.SendMessageW(Handle, 0x80, IntPtr.Zero, Gui.IconSmall);
@@ -103,7 +103,7 @@ namespace AblOverlay
             string st = run ? ((Engine.PatVerify ? "VERIFY | " : "") + Engine.PatStatus + (Engine.PhoneConnected ? "  |  phone connected, " + Engine.PhoneFiles + " photos" : "  |  waiting for the phone")) : (Engine.Status.StartsWith("Error") ? Engine.Status : "Shows the " + N + " window sizes full screen; open the phone app and point it at the monitor.");
             if (st != lastSt) { lastSt = st; Win.SetWindowTextW(lblPats, st); }
             string vb = run && Engine.PatVerify ? "Stop verify patterns" : "Start verify patterns";
-            if (vb != lastVb) { lastVb = vb; Win.SetWindowTextW(btnVerify, vb); }
+            if (vb != lastVb) { lastVb = vb; if (btnVerify != IntPtr.Zero) Win.SetWindowTextW(btnVerify, vb); }
         }
         static string lastBtn = "", lastSt = "", lastVb = "";
 
@@ -137,13 +137,17 @@ namespace AblOverlay
             edAdStep = Gui.Make(hw, "EDIT", cfg.AdaptiveStepPct.ToString("0.##", CultureInfo.InvariantCulture), 0x10000 | 0x80, 0x200, 458, y - 1, 50, 24, ID_ADSTEP);
             AdaptiveEnable();
             y += 32;
-            btnVerify = Gui.Make(hw, "BUTTON", Engine.PatRunning && Engine.PatVerify ? "Stop verify patterns" : "Start verify patterns", 0x10000, 0, 130, y - 1, 170, 28, ID_VERIFY);
-            Gui.Make(hw, "STATIC", "Verify with the compensation ON (start the overlay / LUT first)", 0, 0, 14, y + 1, 112, 34, 0);
-            Gui.Make(hw, "STATIC", "levels (nits)", 0, 0, 310, y + 4, 76, 20, 0);
-            edVLevels = Gui.Make(hw, "EDIT", cfg.VerifyLevels ?? "", 0x10000 | 0x80, 0x200, 388, y, 110, 24, ID_VLEVELS);
-            Gui.Make(hw, "STATIC", "windows (%)", 0, 0, 508, y + 4, 70, 20, 0);
-            edVWins = Gui.Make(hw, "EDIT", cfg.VerifyWindows ?? "", 0x10000 | 0x80, 0x200, 580, y, WW - 594, 24, ID_VWINS);
-            y += 40;
+            btnVerify = IntPtr.Zero; edVLevels = edVWins = IntPtr.Zero;
+            if (cfg.Experimental)   // the verify patterns row is for experimental use (Calibration V2 verifies by itself)
+            {
+                btnVerify = Gui.Make(hw, "BUTTON", Engine.PatRunning && Engine.PatVerify ? "Stop verify patterns" : "Start verify patterns", 0x10000, 0, 130, y - 1, 170, 28, ID_VERIFY);
+                Gui.Make(hw, "STATIC", "Verify with the compensation ON (start the overlay / LUT first)", 0, 0, 14, y + 1, 112, 34, 0);
+                Gui.Make(hw, "STATIC", "levels (nits)", 0, 0, 310, y + 4, 76, 20, 0);
+                edVLevels = Gui.Make(hw, "EDIT", cfg.VerifyLevels ?? "", 0x10000 | 0x80, 0x200, 388, y, 110, 24, ID_VLEVELS);
+                Gui.Make(hw, "STATIC", "windows (%)", 0, 0, 508, y + 4, 70, 20, 0);
+                edVWins = Gui.Make(hw, "EDIT", cfg.VerifyWindows ?? "", 0x10000 | 0x80, 0x200, 580, y, WW - 594, 24, ID_VWINS);
+                y += 40;
+            }
             if (cfg.Experimental)   // experimental: per-channel power weights
             {
                 btnFit = Gui.Make(hw, "BUTTON", "Fit channel weights", 0x10000, 0, 130, y - 1, 170, 28, ID_FITCH);
