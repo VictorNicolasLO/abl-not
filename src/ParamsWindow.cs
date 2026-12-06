@@ -77,13 +77,14 @@ namespace AblOverlay
                     double cur = Cur(u);
                     if (u.Type == "bool")
                     {
-                        IntPtr cb = Gui.Make(hw, "BUTTON", u.Label, 0x3 | 0x10000, 0, 20, y, 490, 22, 0);
+                        bool two = u.Label.Length > 62;   // long text wraps instead of being cut off
+                        IntPtr cb = Gui.Make(hw, "BUTTON", u.Label, 0x3 | 0x2000 | 0x10000, 0, 20, y, 490, two ? 40 : 22, 0);
                         Win.SendMessageW(cb, 0xF1, cur > 0.5 ? (IntPtr)1 : IntPtr.Zero, IntPtr.Zero);
-                        checks[cb] = u; y += 26;
+                        checks[cb] = u; y += two ? 44 : 26;
                     }
                     else if (u.Items != null && u.Items.Length > 0)
                     {
-                        Gui.Make(hw, "STATIC", u.Label, 0, 0, 20, y, 490, 18, 0); y += 20;
+                        bool two = u.Label.Length > 66; Gui.Make(hw, "STATIC", u.Label, 0, 0, 20, y, 490, two ? 36 : 18, 0); y += two ? 38 : 20;
                         IntPtr cb = Gui.Make(hw, "COMBOBOX", "", 0x3 | 0x200000 | 0x10000, 0, 20, y, 440, 220, 0);
                         foreach (var it in u.Items) Win.SendMessageW(cb, 0x143, IntPtr.Zero, it);
                         Win.SendMessageW(cb, 0x14E, (IntPtr)(int)Math.Max(0, Math.Min(u.Items.Length - 1, Math.Round(cur))), IntPtr.Zero);
@@ -92,7 +93,7 @@ namespace AblOverlay
                     else
                     {
                         double mn = u.HasRange ? u.Min : 0, mx = u.HasRange ? u.Max : Math.Max(1, Math.Abs(u.Def) * 4);
-                        IntPtr lb = Gui.Make(hw, "STATIC", "", 0, 0, 20, y, 490, 18, 0); y += 20;
+                        bool two = u.Label.Length > 62; IntPtr lb = Gui.Make(hw, "STATIC", "", 0, 0, 20, y, 490, two ? 36 : 18, 0); y += two ? 38 : 20;
                         IntPtr tb = Gui.Make(hw, "msctls_trackbar32", "", 0x10 | 0x10000, 0, 14, y, 470, 28, 0);
                         Win.SendMessageW(tb, 0x406, (IntPtr)1, (IntPtr)(RANGE << 16));          // TBM_SETRANGE (0..RANGE)
                         double t = mx > mn ? (cur - mn) / (mx - mn) : 0;

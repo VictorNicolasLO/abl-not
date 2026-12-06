@@ -303,10 +303,10 @@ namespace AblOverlay
             add("TauUp", "Attack time, scene gets brighter (s per 4x change)", "Temporal", "float", 0, 0, 3, null);
             add("TauDown", "Release time, scene gets darker (s per 4x change)", "Temporal", "float", 0, 0, 5, null);
             add("SnapStep", "Snap on big scene changes: change of the scene mean brightness (fraction, 0.4 = 40 %) from which the smoothing is skipped, 0 off", "Temporal", "float", 0, 0, 2, null);
-            add("NearSlow", "Near-point transitions: longer fade for medium changes, instant for big ones (uses the snap threshold, 0.4 if that is off)", "Temporal", "bool", 1, 0, 1, null);
-            add("NearSlowFactor", "Near-point transitions: longest fade, times your attack/release time", "Temporal", "float", 3.5, 1, 6, null);
-            add("NearSlowTime", "Near-point transitions: fade time for medium changes (s per 4x change), added to attack/release", "Temporal", "float", 2.5, 0, 6, null);
-            add("FarSpeed", "Near-point transitions: speed-up for far changes (0 = snap instead; 6 = about 7x faster at twice the threshold, 25x at three times)", "Temporal", "float", 15, 0, 30, null);
+            add("NearSlow", "Anti-flicker: smooth fade for medium changes, instant for big ones (uses the snap threshold, 0.4 if that is off)", "Temporal", "bool", 1, 0, 1, null);
+            add("NearSlowFactor", "Anti-flicker: longest fade, times your attack/release time", "Temporal", "float", 3.5, 1, 6, null);
+            add("NearSlowTime", "Anti-flicker: fade time for medium changes (s per 4x change), added to attack/release", "Temporal", "float", 2.5, 0, 6, null);
+            add("FarSpeed", "Anti-flicker: speed-up for far changes (0 = snap instead; 6 = about 7x faster at twice the threshold, 25x at three times)", "Temporal", "float", 15, 0, 30, null);
             add("CutMode", "Scene cut: 0 off, 1 snap to the new level, 2 speed up the fade", "Scene cut", "int", 0, 0, 2, new[] { "Off", "Snap on a cut", "Speed up on a cut" });
             add("CutStruct", "Structure change needed (stops)", "Scene cut", "float", 0.75, 0.3, 2, null);
             add("CutFrac", "Share of the picture that must change", "Scene cut", "float", 0.4, 0.1, 0.9, null);
