@@ -57,6 +57,7 @@ class PcClient(private val base: String, private val code: String = "") {
     fun script(): JSONObject = read(open("/script", "GET"))
 
     /** Calibration V2: the phone only says start. Answers {"mode":"v2","script":{...}} when the PC armed V2, else {"mode":"none"}. */
+    fun v2Mode(): String = read(open("/v2/mode", "GET")).optString("mode")
     fun v2Start(): JSONObject = read(open("/v2/start", "GET"))
 
     /** Calibration V2: next command from the PC ({} when there is none), e.g. {"cmd":"exposure","mul":4}. */

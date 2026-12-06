@@ -324,7 +324,16 @@ class MainActivity : Activity() {
         stopReq = false
         videoBtn.text = "Stop"; startBtn.isEnabled = false
         worker = Thread {
-            try { videoRun(r, client) }
+            try {
+                // the PC decides: Calibrate V2 (video run) or the normal Calibrate window (raw photos, as before)
+                val mode = try { client.v2Mode() } catch (_: Exception) { "v2" }
+                if (mode == "photos") {
+                    val settle = settleEdit.text.toString().replace(',', '.').toDoubleOrNull() ?: 4.0
+                    say("The PC is in the normal Calibrate window: taking the raw photos.")
+                    runOnUiThread { for (v in setupViews) v.visibility = View.GONE; card.visibility = View.VISIBLE; ring.set(0, 1); cardTitle.text = "Starting..."; cardSub.text = ""; cardUp.text = ""; barProgress(0.0) }
+                    try { measure(r, client, settle) } finally { runOnUiThread { for (v in setupViews) v.visibility = View.VISIBLE; card.visibility = View.GONE } }
+                } else videoRun(r, client)
+            }
             catch (e: Throwable) { say("Video run error: ${e}"); prefs.edit().putString("lastCrash", e.stackTraceToString().take(1500)).apply() }
             finally { try { client.cmd("black") } catch (_: Exception) {}; runOnUiThread { videoBtn.text = "Start (PC decides the mode)"; startBtn.isEnabled = true } }
         }.also { it.start() }

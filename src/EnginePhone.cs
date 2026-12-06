@@ -239,6 +239,10 @@ namespace AblOverlay
                 else { body = "{\"ok\":false,\"error\":\"bad command\"}"; code = 400; }
                 if (code != 400 && cmd != "play") { Thread.Sleep(30); body = StateJson(); if (cmd == "show") body = body.TrimEnd('}') + ",\"seq\":" + patShownSeqWanted + "}"; code = 200; }
             }
+            else if (path == "/v2/mode")
+            {   // what the PC is set up for: Calibrate V2 (armed) or the normal Calibrate window (raw photos)
+                body = "{\"ok\":true,\"mode\":\"" + (Cal2.Armed || Cal2.Running ? "v2" : "photos") + "\"}"; code = 200;
+            }
             else if (path == "/v2/start")
             {   // the phone only says "start"; the PC decides the mode
                 if (Cal2.Armed)

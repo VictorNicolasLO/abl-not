@@ -109,7 +109,10 @@ namespace AblOverlay
                             return IntPtr.Zero;
                         }
                     case 0x113: Tick(); return IntPtr.Zero;
-                    case 0x2: Win.KillTimer(h, (IntPtr)1); Handle = IntPtr.Zero; return IntPtr.Zero;
+                    case 0x2:
+                        Win.KillTimer(h, (IntPtr)1); Handle = IntPtr.Zero;
+                        if (Cal2.Armed) { Cal2.Armed = false; Cal2.V2 = false; if (Engine.PatRunning) Engine.StopPatterns(); }   // closing the window while it only waited must not leave the phone in V2 mode
+                        return IntPtr.Zero;
                 }
             }
             catch (Exception e) { Log.Write("Calibration V2 window error: " + e.Message); }
