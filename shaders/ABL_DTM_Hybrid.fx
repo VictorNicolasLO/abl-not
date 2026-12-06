@@ -89,6 +89,10 @@ uniform float TauPeakRelease < ui_category = "Hybrid"; ui_label = "Peak release 
 uniform float TauUp   < ui_category = "Temporal"; ui_label = "Attack time, scene gets brighter (s per 4x change)"; ui_type = "slider"; ui_min = 0.0; ui_max = 3.0; > = 0.2;
 uniform float TauDown < ui_category = "Temporal"; ui_label = "Release time, scene gets darker (s per 4x change)";  ui_type = "slider"; ui_min = 0.0;  ui_max = 8.0; > = 1.0;
 uniform bool LinearFollow < ui_category = "Temporal"; ui_label = "Linear follower (constant speed)"; ui_tooltip = "On: the applied allowed peak follows its target like one slider following another, at a constant speed (in brightness stops). The times below are the seconds a 4x (2 stop) change takes, so a change twice as big takes twice as long. Off: the old exponential smoothing (fast start, slow tail)."; > = true;
+uniform float SnapStep < ui_category = "Temporal"; ui_label = "Snap on big scene changes (fraction of the mean brightness, 0 = off)"; ui_tooltip = "When the scene's mean brightness has moved by more than this fraction from what the followed value stands for (0.4 = 40 %), the smoothing is skipped and the compensation follows at once. Used by the near-point transitions below (0.4 when this is 0)."; ui_type = "slider"; ui_min = 0.0; ui_max = 2.0; > = 0.0;
+uniform bool NearSlow < ui_category = "Temporal"; ui_label = "Near-point transitions"; ui_tooltip = "Small and medium scene changes fade for longer (up to the factor and fade time below); big scene changes (beyond about 1.3 times the snap threshold) are followed at once. The size of a change is the change of the scene's mean brightness, not of the allowed peak, so a cliff in the profile fades instead of jumping."; > = false;
+uniform float NearSlowFactor < ui_category = "Temporal"; ui_label = "Near-point: longest fade, times attack/release"; ui_type = "slider"; ui_min = 1.0; ui_max = 6.0; > = 2.5;
+uniform float NearSlowTime < ui_category = "Temporal"; ui_label = "Near-point: fade time (s per 4x change), added to attack/release"; ui_type = "slider"; ui_min = 0.0; ui_max = 6.0; > = 1.5;
 uniform bool AntiFlicker < ui_category = "Anti-flicker"; ui_label = "Anti-flicker"; ui_tooltip = "Normal operation uses the attack/release times above. When the allowed peak keeps swinging up and down by big steps (flashes, strobes), the rise back up is slowed (linear) so the picture stops pumping. A drop in the allowed peak is never slowed. Needs the linear follower."; > = false;
 uniform float FlickerSwing < ui_category = "Anti-flicker"; ui_label = "Minimum swing (stops)"; ui_tooltip = "A change of the allowed peak smaller than this is not counted as a flicker step. 1 stop = a factor of 2."; ui_type = "slider"; ui_min = 0.2; ui_max = 3.0; > = 0.8;
 uniform float FlickerCount < ui_category = "Anti-flicker"; ui_label = "Steps needed"; ui_tooltip = "How many up/down steps inside the window switch the damping on."; ui_type = "slider"; ui_min = 2.0; ui_max = 12.0; > = 4.0;
@@ -588,13 +592,14 @@ float4 PS_CurveLike(float4 vpos : SV_Position, float2 uv : TEXCOORD) : SV_Target
 {
     float4 st = tex2Dlod(sStateHY, float4(0.5, 0.5, 0, 0));
     float  ct = tex2Dlod(sSolveHY, float4(0.5, 0.5, 0, 0)).x;
-    if (!LinearFollow) return float4(ct, st.w, ct, 1.0);
+    if (!LinearFollow) return float4(ct, st.w, ct, log(max(st.x, 1.0)) + 20.0);
 
     float4 fp = tex2Dlod(sFolPrevHY, float4(0.5, 0.5, 0, 0));
-    if (fp.x <= 0.0) return float4(ct, st.w, ct, 1.0);
+    float lin = log(max(st.x, 1.0));
+    if (fp.x <= 0.0) return float4(ct, st.w, ct, lin + 20.0);
     float4 pr = tex2Dlod(sPrevHY, float4(0.5, 0.5, 0, 0));
     if (SceneCut && abs(st.x - pr.x) > SceneCutThreshold * max(pr.x, 10.0))
-        return float4(ct, st.w, ct, 1.0);
+        return float4(ct, st.w, ct, lin + 20.0);
 
     // constant-speed follower in log brightness; time = seconds for a 4x change
     float dt   = frametime * 0.001;
@@ -602,9 +607,28 @@ float4 PS_CurveLike(float4 vpos : SV_Position, float2 uv : TEXCOORD) : SV_Target
     float lt   = log(max(ct, 1.0)), ls = log(max(fp.x, 1.0));
     float damped = tex2Dlod(sFlkHY, float4(0.5, 0.5, 0, 0)).x;
     float tauDn = damped > 0.5 ? max(TauDown, FlickerRelease) : TauDown;   // anti-flicker: slower rise only
-    float tau  = (lt < ls) ? TauUp : tauDn;              // allowed peak falling = scene got brighter
+    float tauUp2 = TauUp;
+    float fin  = (fp.w > 5.0) ? fp.w - 20.0 : lin;      // the scene mean (log) that the followed value stands for
+    bool snapNow = false;
+    if (NearSlow)
+    {
+        // judged by the change of the SCENE, not of the allowed peak: a cliff in the profile fades, a real scene change snaps
+        float th = log(1.0 + (SnapStep > 0.001 ? SnapStep : 0.4));
+        float dist = abs(lin - fin);
+        if (damped < 0.5 && dist >= 1.3 * th) snapNow = true;
+        float u = saturate((dist - th) / (0.3 * th));
+        float fade = damped > 0.5 ? 1.0 : 1.0 - u * u * (3.0 - 2.0 * u);
+        float k = (1.0 + (NearSlowFactor - 1.0) * fade);
+        float addT = NearSlowTime * fade;
+        tauUp2 = TauUp * k + addT;
+        tauDn  = tauDn * k + addT;
+    }
+    float tau  = (lt < ls) ? tauUp2 : tauDn;             // allowed peak falling = scene got brighter
     float stp  = (tau <= 0.0) ? 1e4 : LN4 * dt / tau;
-    float cs   = exp(ls + clamp(lt - ls, -stp, stp));
+    float mv   = clamp(lt - ls, -stp, stp);
+    float cs   = snapNow ? ct : exp(ls + mv);
+    float frm  = snapNow ? 1.0 : (abs(lt - ls) > 1e-6 ? saturate(mv / (lt - ls)) : 1.0);
+    float finN = fin + frm * (lin - fin);
 
     // peak: instant rise, constant-speed fall
     float pk = st.w;
@@ -612,7 +636,8 @@ float4 PS_CurveLike(float4 vpos : SV_Position, float2 uv : TEXCOORD) : SV_Target
     float tauPk = damped > 0.5 ? max(TauPeakRelease, FlickerRelease) : TauPeakRelease;
     float stpP = (tauPk <= 0.0) ? 1e4 : LN4 * dt / tauPk;
     float ps = (pk >= fp.y) ? pk : exp(lq + clamp(lp - lq, -stpP, 0.0));
-    return float4(cs, ps, ct, 1.0);
+    if (snapNow) ps = pk;
+    return float4(cs, ps, ct, finN + 20.0);
 }
 
 float4 PS_Copy(float4 vpos : SV_Position, float2 uv : TEXCOORD) : SV_Target
