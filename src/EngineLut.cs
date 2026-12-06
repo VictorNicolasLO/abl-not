@@ -47,7 +47,8 @@ float2 main(float4 pos : SV_Position) : SV_Target
             {
                 if (cfg.HighPriority) Native.SetPriorityClass(Native.GetCurrentProcess(), 0x80);
                 Native.timeBeginPeriod(1);
-                lutP.Clear(); foreach (var kv in cfg.Params) lutP[kv.Key] = kv.Value;
+                lutP.Clear(); foreach (var u in LutModel.Uniforms()) lutP[u.Name] = u.Def;   // the defaults the window shows, so an option never saved in the config still behaves as displayed
+                foreach (var kv in cfg.Params) lutP[kv.Key] = kv.Value;
                 lutP["Debug"] = 0;
                 var model = new LutModel((n, d) => lutP.TryGetValue(n, out double v) ? v : d, Profile.Active(cfg));
                 RunningShader = "LUT";
