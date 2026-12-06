@@ -192,6 +192,12 @@ namespace AblOverlay
                     f3.Step(32, 0.016, 419, 80, false, 0, 0, 0, 200);
                     Check(Math.Abs(f3.FT - 419) < 1e-6, "cliff: a real scene change (mean x4) still snaps");
                 }
+                {
+                    var q = new Dictionary<string, double> { ["NearSlow"] = 1, ["NearSlowFactor"] = 1, ["NearSlowTime"] = 1.5, ["SnapStep"] = 0.4, ["FarSpeed"] = 6 };
+                    double Mv(double ratio) { var f = new AblFollower((n, d) => q.TryGetValue(n, out double v) ? v : d); f.Step(0, 0.016, 400, 400, false, 0, 0, 0, 100); f.Step(16, 0.016, 400 / ratio, 400 / ratio, false, 0, 0, 0, 100 * ratio); return Math.Log(400 / f.FT) / Math.Log(ratio); }
+                    double nearF = Mv(1.2), farF = Mv(3.0), vfarF = Mv(10.0);
+                    Check(nearF < farF && farF < vfarF && vfarF <= 1.0001, "far speed: faster for farther changes, a huge change is done within a frame or two (" + nearF.ToString("0.000") + " < " + farF.ToString("0.000") + " < " + vfarF.ToString("0.000") + ")");
+                }
                 pr["SnapStep"] = 0; fo.Step(48, 0.016, 300, 300, false, 1.2, 4, 0);
                 Check(fo.FT > 600, "snap off: smoothing as before");
             }

@@ -93,6 +93,7 @@ uniform float SnapStep < ui_category = "Temporal"; ui_label = "Snap on big scene
 uniform bool NearSlow < ui_category = "Temporal"; ui_label = "Near-point transitions"; ui_tooltip = "Small and medium scene changes fade for longer (up to the factor and fade time below); big scene changes (beyond about 1.3 times the snap threshold) are followed at once. The size of a change is the change of the scene's mean brightness, not of the allowed peak, so a cliff in the profile fades instead of jumping."; > = false;
 uniform float NearSlowFactor < ui_category = "Temporal"; ui_label = "Near-point: longest fade, times attack/release"; ui_type = "slider"; ui_min = 1.0; ui_max = 6.0; > = 2.5;
 uniform float NearSlowTime < ui_category = "Temporal"; ui_label = "Near-point: fade time (s per 4x change), added to attack/release"; ui_type = "slider"; ui_min = 0.0; ui_max = 6.0; > = 1.5;
+uniform float FarSpeed < ui_category = "Temporal"; ui_label = "Near-point: speed-up for far changes (0 = snap instead)"; ui_tooltip = "With a value above 0 the near-point transitions never snap: neighbours keep the slow fade and farther changes get faster the farther they are (6 = about 7x faster at twice the snap threshold, 25x at three times)."; ui_type = "slider"; ui_min = 0.0; ui_max = 30.0; > = 0.0;
 uniform bool AntiFlicker < ui_category = "Anti-flicker"; ui_label = "Anti-flicker"; ui_tooltip = "Normal operation uses the attack/release times above. When the allowed peak keeps swinging up and down by big steps (flashes, strobes), the rise back up is slowed (linear) so the picture stops pumping. A drop in the allowed peak is never slowed. Needs the linear follower."; > = false;
 uniform float FlickerSwing < ui_category = "Anti-flicker"; ui_label = "Minimum swing (stops)"; ui_tooltip = "A change of the allowed peak smaller than this is not counted as a flicker step. 1 stop = a factor of 2."; ui_type = "slider"; ui_min = 0.2; ui_max = 3.0; > = 0.8;
 uniform float FlickerCount < ui_category = "Anti-flicker"; ui_label = "Steps needed"; ui_tooltip = "How many up/down steps inside the window switch the damping on."; ui_type = "slider"; ui_min = 2.0; ui_max = 12.0; > = 4.0;
@@ -615,13 +616,15 @@ float4 PS_CurveLike(float4 vpos : SV_Position, float2 uv : TEXCOORD) : SV_Target
         // judged by the change of the SCENE, not of the allowed peak: a cliff in the profile fades, a real scene change snaps
         float th = log(1.0 + (SnapStep > 0.001 ? SnapStep : 0.4));
         float dist = abs(lin - fin);
-        if (damped < 0.5 && dist >= 1.3 * th) snapNow = true;
+        if (FarSpeed <= 0.001 && damped < 0.5 && dist >= 1.3 * th) snapNow = true;
         float u = saturate((dist - th) / (0.3 * th));
         float fade = damped > 0.5 ? 1.0 : 1.0 - u * u * (3.0 - 2.0 * u);
+        float upF = 1.0;
+        if (FarSpeed > 0.001) { fade = 1.0; float ex = max(dist - th, 0.0) / th; upF = 1.0 + FarSpeed * ex * ex; }
         float k = (1.0 + (NearSlowFactor - 1.0) * fade);
         float addT = NearSlowTime * fade;
-        tauUp2 = TauUp * k + addT;
-        tauDn  = tauDn * k + addT;
+        tauUp2 = (TauUp * k + addT) / upF;
+        tauDn  = (tauDn * k + addT) / upF;
     }
     float tau  = (lt < ls) ? tauUp2 : tauDn;             // allowed peak falling = scene got brighter
     float stp  = (tau <= 0.0) ? 1e4 : LN4 * dt / tau;

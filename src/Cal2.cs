@@ -216,7 +216,7 @@ namespace AblOverlay
         public static volatile bool Armed, Running; public static List<VideoStep> Script; public static string Phase = ""; public static Cal2Result Last; public static string LastFolder = "";
         public static readonly ConcurrentQueue<string> PhoneCmds = new ConcurrentQueue<string>();
         static readonly Dictionary<string, double> saved = new Dictionary<string, double>(); static bool enabledBefore = true; static int lastExp = 0, lastIdx = -1;
-        static readonly string[] touched = { "TauUp", "TauDown", "TauPeakRelease", "LutMeasHz", "AntiFlicker", "LinearFollow", "FlickerSwing", "FlickerCount", "FlickerWindow", "FlickerRelease", "SnapStep", "NearSlow", "NearSlowFactor", "NearSlowTime" };
+        static readonly string[] touched = { "TauUp", "TauDown", "TauPeakRelease", "LutMeasHz", "AntiFlicker", "LinearFollow", "FlickerSwing", "FlickerCount", "FlickerWindow", "FlickerRelease", "SnapStep", "NearSlow", "NearSlowFactor", "NearSlowTime", "FarSpeed" };
 
         public static volatile bool V2;   // the script in VidScript is a V2 script (the stream goes to the V2 analyzer)
         public static void Prepare(Config cfg)
