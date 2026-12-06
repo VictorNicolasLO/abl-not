@@ -47,7 +47,8 @@ namespace AblOverlay
                 double bump = dist < th ? Math.Sin(Math.PI * dist / th) : 0;
                 double u = Math.Min(1, Math.Max(0, (dist - th) / (0.3 * th))), fade = 1 - u * u * (3 - 2 * u);
                 double k = (1 + (mult - 1) * bump) * (Damped ? 1 : fade);
-                tauU *= k; tauD *= k;
+                double add = P("NearSlowTime", 1.0) * bump * (Damped ? 1 : fade);   // works even with attack/release at 0
+                tauU = tauU * k + add; tauD = tauD * k + add;
             }
             else if (snap > 0.001 && !Damped && dist >= Math.Log(1 + snap))
             {   // a big change (far from the followed value, which also catches many small steps adding up): follow at once; small ones keep the smoothing

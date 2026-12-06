@@ -181,6 +181,8 @@ namespace AblOverlay
                     q["NearSlow"] = 0; double midPlain = Move(400 * Math.Exp(0.17)) - 400;
                     Check(Math.Abs(big - 400) < 1e-6 + 400 && Math.Abs(Move(800) - 800) < 1e-6, "near-point fades: a big change (x2) still snaps");
                     Check(mid < midPlain * 0.6, "near-point fades: a medium change fades slower than before (" + mid.ToString("0.000") + " vs " + midPlain.ToString("0.000") + ")");
+                    { var z = new Dictionary<string, double> { ["NearSlow"] = 1, ["NearSlowTime"] = 1 }; var f2 = new AblFollower((n, d) => z.TryGetValue(n, out double v) ? v : d); f2.Step(0, 0.016, 400, 400, false, 0, 0, 0); f2.Step(16, 0.016, 400 * Math.Exp(0.17), 400 * Math.Exp(0.17), false, 0, 0, 0);
+                      Check(f2.FT > 400 && f2.FT < 400 * Math.Exp(0.17) - 1, "near-point fades: works with attack/release at 0 (" + f2.FT.ToString("0.0") + ")"); }
                     Check(tiny > 0, "near-point fades: tiny changes still move");
                 }
                 pr["SnapStep"] = 0; fo.Step(48, 0.016, 300, 300, false, 1.2, 4, 0);
