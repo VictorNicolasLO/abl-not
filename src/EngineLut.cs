@@ -119,7 +119,7 @@ float2 main(float4 pos : SV_Position) : SV_Target
                 int head = 0, tail = 0, count = 0;
                 bool haveSmooth = false; double sMean = 0, sPeak = 0, sF1 = 0, sF2 = 0, lastT = 0, rMean = 0, rPeak = 0, rF1 = 0, rF2 = 0, sPkc = 0, rPkc = 0, lastPkc = -1, fT = -1, fPk = -1, flkPivot = 0, flkDir = 0, flkScore = 0; bool flkDamped = false;
                 var cutDet = new SceneCutDetector(); var follower = new AblFollower((n, d) => lutP.TryGetValue(n, out double fv) ? fv : d); double cutBoostUntil = -1; bool cutNow = false; double lastMeasT = -1e9, solvedC = -1, dMean = 0, dPeak = 0, dF1 = 0, dF2 = 0; int dIters = 0; double target = model.DisplayPeak, lastApplied = -1, lastSetT = -1e9, lastCheckT = 0, fpsT = 0; int measures = 0, updates = 0; bool warned = false;
-                string result = "stop";
+                string result = "stop"; double[] dtmRaw = new double[256], dtmHist = new double[256]; double dtmS = 0, dtmLastT = 0, dtmLastDirtyS = 0, dtmLastDirtyT = 0; bool dtmDirty = false;
 
                 ushort[] lastRamp = null; string runStatus = "Running - LUT mode (gamma ramp) on " + dname + " (" + W + "x" + H + ")", pausedStatus = "Paused (overlay off) - LUT mode on " + dname;
                 while (!Quit)
@@ -180,6 +180,17 @@ float2 main(float4 pos : SV_Position) : SV_Target
                             for (int y = 0; y < 64; y++) { float* row = (float*)((byte*)m.Data + (long)y * m.RowPitch); for (int x = 0; x < 64; x++) { grid[y * 64 + x] = row[x * 2]; gridMax[y * 64 + x] = row[x * 2 + 1]; } }
                             ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, uint, void>)Com.S(ctx, 15))(ctx, stg[tail], 0);      // Unmap
                             fresh = true;
+                            if (model.DtmOn)
+                            {   // scene histogram and peak (smoothed in time) for the histogram tone curve
+                                double nowD = sw.Elapsed.TotalMilliseconds, dtn = Math.Min(Math.Max((nowD - dtmLastT) / 1000.0, 0), 1.0); dtmLastT = nowD;
+                                double raw = Math.Min(10000.0, model.DtmHistogram(gridMax, dtmRaw, lutP.TryGetValue("DtmPeakPct", out double dpp) ? dpp : 99.9) * (lutP.TryGetValue("DtmPeakMargin", out double dpm) ? dpm : 1.5));
+                                double dsm = lutP.TryGetValue("DtmSmooth", out double dsv) ? dsv : 0.3, da = (dsm <= 0 || dtmS <= 0) ? 1.0 : 1.0 - Math.Exp(-dtn / dsm);
+                                for (int b = 0; b < 256; b++) dtmHist[b] += (dtmRaw[b] - dtmHist[b]) * da;
+                                double drl = lutP.TryGetValue("DtmRelease", out double drv) ? drv : 1.0;
+                                dtmS = raw >= dtmS ? raw : Math.Max(raw, dtmS * Math.Exp(-dtn / Math.Max(drl, 1e-3) * 1.386));   // instant attack, release in s per 4x change
+                                model.DtmHistCur = dtmHist; model.DtmSCur = dtmS;
+                                if (Math.Abs(dtmS - dtmLastDirtyS) > 0.01 * dtmS || nowD - dtmLastDirtyT > 150) { dtmDirty = true; dtmLastDirtyS = dtmS; dtmLastDirtyT = nowD; }
+                            }
                         }
                         tail = (tail + 1) % N; count--;
                     }
@@ -239,12 +250,12 @@ float2 main(float4 pos : SV_Position) : SV_Target
                             target = model.CurveLike(sMean, sPeak, sF1, sF2);
                         }
                         LutDebug.Push(now / 1000.0, sMean, sPeak, sPkc, target, sF1, sF2);
-                        if (now - lastSetT >= interval && (lastApplied < 0 || Math.Abs(target - lastApplied) >= minChg || (model.HybridOn && Math.Abs(sPkc - lastPkc) >= minChg)))
+                        if (now - lastSetT >= interval && (lastApplied < 0 || Math.Abs(target - lastApplied) >= minChg || (model.DtmOn && dtmDirty) || (model.HybridOn && Math.Abs(sPkc - lastPkc) >= minChg)))
                         {
                             lastRamp = model.BuildRamp(target, sPkc); LutDebug.SetRamp(lastRamp);
                             bool ok = ramp.Apply(lastRamp); rampTouched = true;
                             if (!ok && !warned) { Log.Write("Windows did not accept the gamma ramp (rejected or overwritten)."); warned = true; }
-                            lastApplied = target; lastPkc = sPkc; lastSetT = now; updates++;
+                            lastApplied = target; lastPkc = sPkc; lastSetT = now; updates++; dtmDirty = false;
                         }
                     }
                     if (rampTouched && lastRamp != null && now - lastCheckT > 3000)
@@ -256,7 +267,7 @@ float2 main(float4 pos : SV_Position) : SV_Target
                     {
                         double sec = (now - fpsT) / 1000.0;
                         double win = Math.Min(1, Math.Max(0, sMean / Math.Max(sPeak, 1.0))) * 100.0;
-                        Perf = (measures / sec).ToString("0") + " meas/s | " + (updates / sec).ToString("0") + " ramp/s | curve_like " + lastApplied.ToString("0") + " nits | mean " + sMean.ToString("0") + " nits | window ~" + win.ToString("0") + "%";
+                        Perf = (measures / sec).ToString("0") + " meas/s | " + (updates / sec).ToString("0") + " ramp/s | curve_like " + lastApplied.ToString("0") + " nits | mean " + sMean.ToString("0") + " nits | window ~" + win.ToString("0") + "%" + (model.DtmOn ? " | DTM scene peak " + dtmS.ToString("0") + " -> peak " + Math.Min(model.DtmCeiling, lastApplied).ToString("0") + (dtmS <= Math.Min(model.DtmCeiling, lastApplied) * 1.0005 ? " (under it: only lifted)" : " (compressing)") : "");
                         fpsT = now; measures = updates = 0;
                     }
                 }
