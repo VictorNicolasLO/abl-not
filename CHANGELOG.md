@@ -1,7 +1,3 @@
-## Dynamic tone mapping (experimental, LUT mode only, untested on real hardware)
-
-New checkbox **Dynamic tone mapping** (own group in the parameter window). While on it **replaces the tone curve** (and the Hybrid split). The scene peak (percentile `DtmPeakPct` x `DtmPeakMargin`, up to 10000 nits, instant attack, `DtmRelease`) and a smoothed histogram of the frame are measured every time. The picture is squeezed into min(`DtmCeiling`, allowed peak): everything below `DtmKnee` of that peak is kept, the range above it is compressed with a slope that follows the histogram (`DtmHist`), then the normal lift (D / allowed peak) is applied on top. Punch: a scene whose peak is under that peak is stretched towards it (`DtmExpand`, at most `DtmExpandMax` x), so highlights reach the target instead of staying flat; the histogram weight now defaults to 0.7, the knee to 0.5 and the peak safety factor to 1.15. One ramp for R, G and B, so hue is only exactly kept below the knee. Selftests only. The earlier ABL-free / DTM experiments (4950195..5a62abf) were rolled back (8337e2d).
-
 # Changelog
 
 ## Defaults (experimental)

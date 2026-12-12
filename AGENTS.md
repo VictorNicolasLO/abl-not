@@ -114,7 +114,6 @@ Latest pushed commit on `experimental` at handoff: `91ba034` (adds `USERGUIDE.md
 Recently done (all pushed): release reduced to the x64 zip; Calibrate window refreshes the capture list by itself; near-point options renamed "Anti-flicker: …" and long labels wrap in the parameter window; LUT mode now seeds every uniform default before applying saved config (so new options such as `NearSlow` are on when missing from an old JSON); the phone's "Start (PC decides the mode)" now takes raw photos when the PC is in the normal Calibrate window (`/v2/mode`), and closing Calibrate V2 while armed disarms it.
 
 **Unverified or open:**
-- Dynamic tone mapping (LUT mode, `Dtm*` params, `LutModel.DtmLiftTable`/`DtmCurve`, scene histogram measured in `EngineLut`): selftests only, never run on hardware. The ABL-free experiments were rolled back (history 4950195..5a62abf).
 - Shader-side near-point transitions (Hybrid shader) and the exported shaders: never compiled by a real HLSL compiler here, never run on hardware.
 - Calibrate V2: never run on real hardware.
 - Monitors above 1000 nits, and non-QD-OLED panels (mini-LED, local dimming): untested. The shader's `DisplayPeak` is the ceiling and is **not** exported with the profile; it keeps the default 1000 in an exported shader, so the user must set it in ReShade (Monitor group). The USERGUIDE says so.
