@@ -224,7 +224,7 @@ namespace AblOverlay
         {
             double T = DtmTarget, k = T * Math.Min(Math.Max(P("DtmKnee", 0.6), 0.1), 0.95), al = Math.Min(Math.Max(P("DtmHist", 0.5), 0), 1);
             var tab = new double[256]; for (int i = 0; i < 256; i++) tab[i] = PqToNits(i / 255.0);
-            if (S <= T * 1.0005) return tab;   // nothing above the target in this frame: never lifts, never touches
+            S = Math.Min(S, 10000.0); if (S <= T * 1.0005) return tab;   // nothing above the target in this frame: never lifts, never touches
             double uk = PqFromNits(k), us = PqFromNits(S), ut = PqFromNits(T), span = us - uk; if (span <= 1e-6) return tab;
             var mass = new double[256]; var ov = new double[256]; double hr = 0;
             for (int j = 0; j < 256; j++) { double a = Math.Max(j / 256.0, uk), b = Math.Min((j + 1) / 256.0, us); ov[j] = Math.Max(0, b - a); hr += hist[j] * (ov[j] * 256.0); }

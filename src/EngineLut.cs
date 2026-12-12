@@ -187,7 +187,7 @@ float2 main(float4 pos : SV_Position) : SV_Target
                                 double dsm = lutP.TryGetValue("DtmSmooth", out double dsv) ? dsv : 0.3, da = dsm <= 0 ? 1.0 : 1.0 - Math.Exp(-dtn / dsm);
                                 if (dtmS <= 0) da = 1.0; for (int b = 0; b < 256; b++) dtmHist[b] += (dtmRaw[b] - dtmHist[b]) * da;
                                 double drl = lutP.TryGetValue("DtmRelease", out double drv) ? drv : 1.0;
-                                dtmS = raw >= dtmS ? raw : Math.Max(raw, dtmS * Math.Exp(-dtn / Math.Max(drl, 1e-3) * 1.386));   // instant attack, release = s per 4x change
+                                raw = Math.Min(raw, 10000.0); dtmS = raw >= dtmS ? raw : Math.Max(raw, dtmS * Math.Exp(-dtn / Math.Max(drl, 1e-3) * 1.386));   // instant attack, release = s per 4x change
                                 model.DtmTab = model.DtmTable(dtmHist, dtmS); if (Math.Abs(dtmS - dtmLastDirtyS) > 0.01 * dtmS || sw.Elapsed.TotalMilliseconds - dtmLastDirtyT > 150) { dtmDirty = true; dtmLastDirtyS = dtmS; dtmLastDirtyT = sw.Elapsed.TotalMilliseconds; }
                                 model.DtmApply(grid, model.DtmTab); model.DtmApply(gridMax, model.DtmTab);
                             }
