@@ -93,10 +93,6 @@ namespace AblOverlay
         public double Param(string n, double d) { return P(n, d); }
 
         public bool HybridOn { get { return P("HybridOn", 1) > 0.5; } }
-        // ABL-free (experimental): instead of lifting the image to make up for what the panel will dim, darken the highlights so the
-        // displayed picture never asks for more than the panel can do at that load (the panel's ABL then never engages)
-        public int AblFreeMode { get { return (int)Math.Round(P("AblFree", 0)); } }   // 0 off, 1 mute the highlights, 2 keep the highlights and darken the rest, 3 histogram tone curve (DTM curve replaces the tone curve)
-        public bool AblFreeOn { get { return AblFreeMode > 0; } }
 
         // The shader's tone curves (CurveType): f(x) for input nits x, total gain g = D / curve_like, display peak D. x -> D maps to D for all of them.
         double Core(double x, double g, double D)
@@ -150,8 +146,7 @@ namespace AblOverlay
         // Hybrid (optional): pk = brightest channel of the frame; part of the gain is a linear lift, the curve handles the rest.
         public ushort[] BuildRamp(double curveLike, double pk)
         {
-            double[] f = AblFreeMode == 3 ? NitsTableHist(curveLike) : AblFreeMode == 2 ? NitsTableKeep(curveLike, pk) : AblFreeMode == 1 ? NitsTableFree(curveLike, pk) : NitsTable(curveLike, pk);
-            var dt = DtmTab; if (DtmOn && AblFreeMode != 3 && dt != null) { var f2 = new double[256]; for (int i = 0; i < 256; i++) f2[i] = InterpTab(f, dt[i]); f = f2; }   // DTM first, then the ABL stage
+            double[] f = NitsTable(curveLike, pk);
             var ramp = new ushort[256];
             for (int i = 0; i < 256; i++)
             {
@@ -196,175 +191,6 @@ namespace AblOverlay
                 tab[i] = f;
             }
             return tab;
-        }
-
-        // ---- Dynamic tone mapping (histogram) ----
-        // Runs before the lift / ABL-free stage: the measured grid is mapped through this table first, so every later stage sees the compressed image.
-        // Below knee*target the image is untouched (shadows, mids and colours are kept). Above it the range [knee, scene peak] is squeezed into
-        // [knee, target]; the slope follows the histogram of the frame (levels that many pixels use keep more room, empty ranges are squeezed).
-        // The ramp is the same for R, G and B, so colours are only exactly kept where all channels are below the knee.
-        public bool DtmOn { get { return P("Dtm", 0) > 0.5; } }
-        public double DtmTarget { get { double v = P("DtmTarget", 0); return v <= 0 ? DisplayPeak : Math.Min(v, 10000); } }
-        public double[] DtmTab;       // set by the engine
-        public static double InterpTab(double[] tab, double nits)
-        {
-            double q = Math.Min(Math.Max(PqFromNits(Math.Max(nits, 0)), 0), 1) * 255.0; int i = (int)q; if (i >= 255) return tab[255];
-            double t = q - i; return tab[i] + (tab[i + 1] - tab[i]) * t;
-        }
-        // 256-bin histogram (PQ domain) of the per-cell brightest channel; returns the level of the given percentile (nits)
-        public unsafe double DtmHistogram(float* gridMax, double[] counts, double pct)
-        {
-            Array.Clear(counts, 0, 256);
-            for (int i = 0; i < 4096; i++) { int b = (int)Math.Min(255, Math.Max(0, PqFromNits(Math.Max(gridMax[i], 0)) * 256.0)); counts[b] += 1.0; }
-            double need = 4096.0 * (1.0 - Math.Min(Math.Max(pct, 50.0), 100.0) / 100.0), acc = 0; int top = 255;
-            for (int b = 255; b >= 0; b--) { acc += counts[b]; if (acc > need) { top = b; break; } top = b; }
-            return PqToNits((top + 1) / 256.0);
-        }
-        public double[] DtmTable(double[] hist, double S) { return DtmTableT(hist, S, DtmTarget); }
-        public double[] DtmHistCur; public double DtmSCur;   // set by the engine: smoothed histogram and scene peak of the frame (used by AblFree mode 3)
-        public double[] NitsTableHist(double c) { return DtmTableT(DtmHistCur ?? new double[256], DtmSCur, Math.Min(Math.Max(c, 1.0), DisplayPeak)); }
-        public double[] DtmTableT(double[] hist, double S, double T)
-        {
-            double k = T * Math.Min(Math.Max(P("DtmKnee", 0.6), 0.1), 0.95), al = Math.Min(Math.Max(P("DtmHist", 0.5), 0), 1);
-            var tab = new double[256]; for (int i = 0; i < 256; i++) tab[i] = PqToNits(i / 255.0);
-            S = Math.Min(S, 10000.0); if (S <= T * 1.0005) return tab;   // nothing above the target in this frame: never lifts, never touches
-            double uk = PqFromNits(k), us = PqFromNits(S), ut = PqFromNits(T), span = us - uk; if (span <= 1e-6) return tab;
-            var mass = new double[256]; var ov = new double[256]; double hr = 0;
-            for (int j = 0; j < 256; j++) { double a = Math.Max(j / 256.0, uk), b = Math.Min((j + 1) / 256.0, us); ov[j] = Math.Max(0, b - a); hr += hist[j] * (ov[j] * 256.0); }
-            for (int j = 0; j < 256; j++) mass[j] = (1.0 - al) * ov[j] / span + (hr > 1e-9 ? al * hist[j] * ov[j] * 256.0 / hr : al * ov[j] / span);
-            double tot = 0; for (int j = 0; j < 256; j++) tot += mass[j]; if (tot < 1e-9) return tab;
-            for (int i = 0; i < 256; i++)
-            {
-                double x = tab[i]; if (x <= k) continue;
-                double p = Math.Min(PqFromNits(x), us), c = 0;
-                for (int j = 0; j < 256; j++)
-                {
-                    if (ov[j] <= 0) continue; double a = Math.Max(j / 256.0, uk);
-                    c += mass[j] * Math.Min(Math.Max((p - a) / ov[j], 0), 1);
-                }
-                double f = PqToNits(uk + (ut - uk) * Math.Min(c / tot, 1.0));
-                tab[i] = Math.Min(f, T);
-            }
-            for (int i = 1; i < 256; i++) if (tab[i] < tab[i - 1]) tab[i] = tab[i - 1];
-            return tab;
-        }
-        public unsafe void DtmApply(float* g, double[] tab) { for (int i = 0; i < 4096; i++) g[i] = (float)InterpTab(tab, g[i]); }
-
-        // ---- ABL-free mode ----
-        // Output table (same layout as NitsTable) that never lifts: below a knee the image is untouched, above it the levels are rolled off so
-        // that the brightest level of the frame (pk x PeakMargin) lands exactly on c, the allowed peak, and nothing goes above c.
-        // The roll-off is f(x) = k + t / (1 + t / L), t = x - k: slope 1 at the knee, monotone, f(top) = c with L = (c-k)(top-k)/(top-c).
-        // When the scene has no level above c the table is the identity: nothing is darkened.
-        public double[] NitsTableFree(double c, double pk)
-        {
-            double D = DisplayPeak; c = Math.Min(Math.Max(c, 1.0), D);
-            double top = pk * P("PeakMargin", 2.0), k = c * Math.Min(Math.Max(P("AblFreeKnee", 0.8), 0.3), 0.99);
-            double L = top > c * 1.0005 ? (c - k) * (top - k) / (top - c) : double.PositiveInfinity;   // no level above c in this frame: untouched
-            var tab = new double[256];
-            for (int i = 0; i < 256; i++)
-            {
-                double x = PqToNits(i / 255.0), f = x;
-                if (x > k && !double.IsInfinity(L)) { double t = x - k; f = k + t / (1.0 + t / L); }
-                tab[i] = Math.Min(f, c);
-            }
-            for (int i = 1; i < 256; i++) if (tab[i] < tab[i - 1]) tab[i] = tab[i - 1];
-            return tab;
-        }
-
-        // Allowed peak c consistent with the DARKENED image: c = F(c) where F(c) = allowed peak for the load of the image after the table for c.
-        // F is non-increasing in c (more darkening -> less load -> higher allowed peak), so the fixed point is unique and bisection finds it
-        // without oscillating. Lower bound c0 = allowed peak for the untouched image; upper bound D.
-        public unsafe double SolveFree(float* grid, float* gridMax, double pk, out double mean, out double peak, out double f1, out double f2, out int iters)
-        {
-            if (AblFreeMode == 2) return SolveKeep(grid, gridMax, pk, out mean, out peak, out f1, out f2, out iters);
-            double D = DisplayPeak, thr1 = P("Thr1", 250), thr2 = P("Thr2", 500);
-            Stats(grid, null, null, 0, thr1, thr2, out mean, out peak, out f1, out f2);
-            double c0 = CurveLike(mean, peak, f1, f2);
-            iters = 0;
-            if (P("CurveLikeOverride", 0) > 0 || (AblFreeMode == 3 ? DtmSCur <= c0 * 1.0005 : pk * P("PeakMargin", 2.0) <= c0) || c0 >= D - 1.0) return c0;   // the scene has no level above the allowed peak: nothing to darken
-            const int cells = 4096;
-            if (kCell == null || kCell.Length != cells) kCell = new double[cells];
-            for (int i = 0; i < cells; i++) kCell[i] = 255.0 * PqFromNits(Math.Max(gridMax[i], 0.0));
-            double lo = c0, hi = D; int maxIt = (int)Math.Max(1, Math.Min(16, P("FeedbackIters", 8)));
-            for (int it = 0; it < maxIt; it++)
-            {
-                double c = 0.5 * (lo + hi);
-                double[] tab = AblFreeMode == 3 ? NitsTableHist(c) : NitsTableFree(c, pk);
-                Stats(grid, gridMax, tab, 1.0, thr1, thr2, out double m2_, out double p2_, out double a1, out double a2);
-                double F = CurveLike(m2_, p2_, a1, a2);
-                iters = it + 1; mean = m2_; peak = p2_; f1 = a1; f2 = a2;
-                if (F >= c) lo = c; else hi = c;
-                if (hi - lo < 0.004 * lo) break;
-            }
-            return lo;
-        }
-
-        // ---- ABL-free, mode 2: keep the highlights, darken the rest ----
-        // The opposite of the roll-off: the brightest level of the frame (pk) stays where it is and the levels below it are pulled down with a power
-        // curve anchored at pk, so the picture's load drops, the allowed peak rises and the highlight fits. Deep shadows are left alone (blended in
-        // from AblFreeShadow nits). The scalar the follower tracks is u = D / gamma (u = D means no darkening), so "darken at once" is the same
-        // direction as in the lift mode.
-        double Gamma(double u) { return Math.Min(Math.Max(DisplayPeak / Math.Max(u, 1.0), 1.0), Math.Max(P("AblFreeMaxDark", 2.0), 1.0)); }
-
-        double keepCap = double.PositiveInfinity;   // set by SolveKeep: the highest level it could keep (infinity = the whole frame top level)
-        public double LastKeepCap { get { return keepCap; } }
-
-        public double[] NitsTableKeep(double u, double pk) { return NitsTableKeep(u, pk, keepCap); }
-
-        // cap: when the panel cannot show the top level even with the strongest darkening, the levels above `cap` are rolled off to it
-        // (the same shoulder as mode 1, so mode 2 degrades into mode 1 instead of darkening for nothing)
-        public double[] NitsTableKeep(double u, double pk, double cap)
-        {
-            double gam = Gamma(u), top = Math.Max(pk, 1.0), xs = Math.Max(P("AblFreeShadow", 20.0), 0.0);
-            bool capOn = cap < top * 0.9995; double kk = capOn ? cap * Math.Min(Math.Max(P("AblFreeKnee", 0.8), 0.3), 0.99) : 0, L = capOn ? (cap - kk) * (top - kk) / (top - cap) : 0;
-            var tab = new double[256];
-            for (int i = 0; i < 256; i++)
-            {
-                double x = PqToNits(i / 255.0), f = x;
-                if (gam > 1.0001 && x < top)
-                {
-                    // identity below xs, then a power curve from (xs, xs) to (top, top): continuous, monotone, never above the input
-                    if (x > xs) { double span = Math.Max(top - xs, 1e-6); f = xs + span * Math.Pow((x - xs) / span, gam); }
-                }
-                if (capOn && f > kk) { double t = f - kk; f = Math.Min(kk + t / (1.0 + t / L), cap); }
-                tab[i] = f;
-            }
-            for (int i = 1; i < 256; i++) if (tab[i] < tab[i - 1]) tab[i] = tab[i - 1];
-            return tab;
-        }
-
-        // Allowed peak of the image after the keep-highlights table for gamma g and cap (for the solver and the self test)
-        public unsafe double KeepF(float* grid, float* gridMax, double pk, double gam, double cap)
-        {
-            const int cells = 4096;
-            if (kCell == null || kCell.Length != cells) kCell = new double[cells];
-            for (int i = 0; i < cells; i++) kCell[i] = 255.0 * PqFromNits(Math.Max(gridMax[i], 0.0));
-            double[] tab = NitsTableKeep(DisplayPeak / Math.Max(gam, 1.0), pk, cap);
-            Stats(grid, gridMax, tab, 1.0, P("Thr1", 250), P("Thr2", 500), out double mn, out double pkk, out double a1, out double a2);
-            return CurveLike(mn, pkk, a1, a2);
-        }
-
-        // Smallest darkening (gamma) at which the allowed peak of the darkened image reaches A, the highest level the strongest darkening can
-        // keep (A = the frame's top level pk when that is reachable, else less, and the levels above A are rolled off). F(gamma) never falls as gamma
-        // grows, so bisection is unique and cannot oscillate.
-        public unsafe double SolveKeep(float* grid, float* gridMax, double pk, out double mean, out double peak, out double f1, out double f2, out int iters)
-        {
-            double D = DisplayPeak, thr1 = P("Thr1", 250), thr2 = P("Thr2", 500), T = Math.Min(Math.Max(pk, 1.0), D);
-            Stats(grid, null, null, 0, thr1, thr2, out mean, out peak, out f1, out f2);
-            double c0 = CurveLike(mean, peak, f1, f2); iters = 0; keepCap = double.PositiveInfinity;
-            double gmax = Math.Max(P("AblFreeMaxDark", 2.0), 1.0);
-            if (P("CurveLikeOverride", 0) > 0 || c0 >= T || gmax <= 1.0001) return D;   // the panel can already show the frame's top level: no darkening (u = D)
-            double A = Math.Min(T, KeepF(grid, gridMax, pk, gmax, double.PositiveInfinity));
-            if (A <= c0 + 1.0) { keepCap = c0; return D; }                              // darkening would not help: only the roll-off to the allowed peak
-            keepCap = A >= T - 0.5 ? double.PositiveInfinity : A;
-            double lo = 1.0, hi = gmax; int maxIt = (int)Math.Max(1, Math.Min(16, P("FeedbackIters", 8)));
-            for (int it = 0; it < maxIt; it++)
-            {
-                double g = 0.5 * (lo + hi);
-                if (KeepF(grid, gridMax, pk, g, keepCap) >= A) hi = g; else lo = g;
-                iters = it + 1; if (hi - lo < 0.003) break;
-            }
-            return D / hi;
         }
 
         // ---- ABL feedback solve ----
@@ -493,19 +319,6 @@ namespace AblOverlay
             add("LutMeasHz", "Measurements per second (0 = every frame)", "LUT", "float", 0, 0, 60, null);
             add("LutMaxHz", "Max ramp updates per second", "LUT", "float", 60, 1, 480, null);
             add("LutMinChange", "Skip ramp updates smaller than (nits)", "LUT", "float", 2, 0, 50, null);
-            add("AblFree", "ABL-free (experimental, replaces the lift and the tone curve)", "LUT", "int", 0, 0, 3, new[] { "Off (lift)", "Mute the highlights to what the panel allows", "Keep the highlights, darken the rest", "Histogram tone curve (squeeze the scene range into what the panel allows)" });
-            add("AblFreeMaxDark", "ABL-free (keep highlights): strongest darkening (power, 1 = none)", "LUT", "float", 2, 1.05, 3, null);
-            add("AblFreeShadow", "ABL-free (keep highlights): levels below this are left alone, the curve starts here (nits)", "LUT", "float", 20, 0, 100, null);
-            add("AblFreeRelease", "ABL-free: release time, scene gets darker (s per 4x change; darkening is always instant)", "LUT", "float", 1, 0, 5, null);
-            add("AblFreeKnee", "ABL-free (mute): highlights start to be rolled off at this fraction of the allowed peak", "LUT", "float", 0.8, 0.3, 0.99, null);
-            add("Dtm", "Dynamic tone mapping (experimental, histogram; runs before the other modes)", "Dynamic tone mapping", "bool", 0, 0, 1, null);
-            add("DtmTarget", "DTM: compress the image to this peak (nits, 0 = display peak)", "Dynamic tone mapping", "float", 0, 0, 10000, null);
-            add("DtmKnee", "DTM: levels below this fraction of the target are left untouched", "Dynamic tone mapping", "float", 0.6, 0.1, 0.95, null);
-            add("DtmHist", "DTM: histogram weight (0 = plain compression, 1 = slope follows where the pixels are)", "Dynamic tone mapping", "float", 0.5, 0, 1, null);
-            add("DtmPeakPct", "DTM: scene peak = this percentile of the frame (%)", "Dynamic tone mapping", "float", 99.9, 90, 100, null);
-            add("DtmPeakMargin", "DTM: scene peak safety factor (the grid cells are averages)", "Dynamic tone mapping", "float", 1.5, 1, 4, null);
-            add("DtmRelease", "DTM: scene peak release time (s)", "Dynamic tone mapping", "float", 1, 0, 5, null);
-            add("DtmSmooth", "DTM: histogram smoothing time (s)", "Dynamic tone mapping", "float", 0.3, 0, 3, null);
             return l;
         }
     }

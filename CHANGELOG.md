@@ -1,24 +1,4 @@
-## ABL-free mode 3: histogram tone curve (experimental, LUT mode only, untested on real hardware)
-
-**ABL-free → "Histogram tone curve"** replaces the tone curve (and the lift) with the DTM histogram curve: the scene range (histogram peak, up to 10000 nits) is squeezed into the allowed peak that the panel can hold for that very image (same fixed-point solve as the other ABL-free modes), the slope following the histogram (`DtmHist`, `DtmKnee`, `DtmPeakPct`, `DtmPeakMargin`, `DtmRelease`, `DtmSmooth`). Nothing is touched when the scene is already under the allowed peak. The separate Dynamic tone mapping checkbox is a fixed-target pre-stage and is ignored in this mode.
-
-## Dynamic tone mapping (experimental, LUT mode only, untested on real hardware)
-
-New independent checkbox **Dynamic tone mapping** (own group in the parameter window; it runs *before* the lift / ABL-free stage, so the modes can be combined). Each measurement builds a histogram of the frame and a scene peak (percentile `DtmPeakPct` x `DtmPeakMargin`, instant attack, `DtmRelease`). The range between `DtmKnee` x target and the scene peak is squeezed into the target peak (`DtmTarget`, up to 10000 nits, 0 = display peak); everything below the knee is untouched. `DtmHist` decides how much the slope follows the histogram (populated ranges keep more room). It never lifts: a frame whose peak is under the target is left alone. Limits: one ramp for R, G and B, so hue is only exactly kept below the knee; the 64x64 grid is coarse; selftests only.
-
 # Changelog
-
-## ABL-free mode, now with a second variant (experimental, LUT mode only, untested on real hardware)
-
-**ABL-free is now a 3-way choice** (LUT group): Off / Mute the highlights (the first version, below) / **Keep the highlights, darken the rest**. The new variant leaves the brightest levels of the frame untouched and pulls the levels below them down with a power curve (identity below `AblFreeShadow` nits, then a curve up to the frame's peak), so the average load drops and the panel can hold the highlights. It darkens only as much as needed (smallest gamma, capped by `AblFreeMaxDark`), does nothing when the panel can already show the frame's peak, and when even the strongest darkening cannot reach it, the very top is rolled off to what can be reached. Darkening is instant, release is `AblFreeRelease`. Tested by selftests only.
-
-
-New checkbox **ABL-free (experimental)** in the LUT group of the parameter window (off by default; it replaces the tone curve while on). Instead of lifting the image to make up for what the panel will dim, it **darkens the highlights** so the displayed picture never asks for more than the panel can do at that load, so the panel's ABL should never engage and the brightness stays steady. The idea is to keep as much HDR punch as the panel allows:
-- The allowed peak is solved for the darkened image (darkening lowers the load, which raises the allowed peak), by bisection, so there is no oscillation.
-- Below a knee (`AblFreeKnee`, 0.8 of the allowed peak) nothing changes; above it the levels roll off so the frame's brightest level (measured peak x *Peak margin*) lands on the allowed peak, and nothing goes above it.
-- If the scene has no level above the allowed peak, the image is not touched at all.
-- Darkening is always instant when the scene gets brighter; brightening back uses `AblFreeRelease` (default 1 s per 4x change). The slow near-point fades, snap and anti-flicker are not used in this mode.
-- It relies on the same ABL profile as the lift mode, so a good calibration matters.
 
 ## Defaults (experimental)
 
