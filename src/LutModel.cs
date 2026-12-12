@@ -93,6 +93,9 @@ namespace AblOverlay
         public double Param(string n, double d) { return P(n, d); }
 
         public bool HybridOn { get { return P("HybridOn", 1) > 0.5; } }
+        // ABL-free (experimental): instead of lifting the image to make up for what the panel will dim, darken the highlights so the
+        // displayed picture never asks for more than the panel can do at that load (the panel's ABL then never engages)
+        public bool AblFreeOn { get { return P("AblFree", 0) > 0.5; } }
 
         // The shader's tone curves (CurveType): f(x) for input nits x, total gain g = D / curve_like, display peak D. x -> D maps to D for all of them.
         double Core(double x, double g, double D)
@@ -146,7 +149,7 @@ namespace AblOverlay
         // Hybrid (optional): pk = brightest channel of the frame; part of the gain is a linear lift, the curve handles the rest.
         public ushort[] BuildRamp(double curveLike, double pk)
         {
-            double[] f = NitsTable(curveLike, pk);
+            double[] f = AblFreeOn ? NitsTableFree(curveLike, pk) : NitsTable(curveLike, pk);
             var ramp = new ushort[256];
             for (int i = 0; i < 256; i++)
             {
@@ -191,6 +194,54 @@ namespace AblOverlay
                 tab[i] = f;
             }
             return tab;
+        }
+
+        // ---- ABL-free mode ----
+        // Output table (same layout as NitsTable) that never lifts: below a knee the image is untouched, above it the levels are rolled off so
+        // that the brightest level of the frame (pk x PeakMargin) lands exactly on c, the allowed peak, and nothing goes above c.
+        // The roll-off is f(x) = k + t / (1 + t / L), t = x - k: slope 1 at the knee, monotone, f(top) = c with L = (c-k)(top-k)/(top-c).
+        // When the scene has no level above c the table is the identity: nothing is darkened.
+        public double[] NitsTableFree(double c, double pk)
+        {
+            double D = DisplayPeak; c = Math.Min(Math.Max(c, 1.0), D);
+            double top = pk * P("PeakMargin", 2.0), k = c * Math.Min(Math.Max(P("AblFreeKnee", 0.8), 0.3), 0.99);
+            double L = top > c * 1.0005 ? (c - k) * (top - k) / (top - c) : double.PositiveInfinity;   // no level above c in this frame: untouched
+            var tab = new double[256];
+            for (int i = 0; i < 256; i++)
+            {
+                double x = PqToNits(i / 255.0), f = x;
+                if (x > k && !double.IsInfinity(L)) { double t = x - k; f = k + t / (1.0 + t / L); }
+                tab[i] = Math.Min(f, c);
+            }
+            for (int i = 1; i < 256; i++) if (tab[i] < tab[i - 1]) tab[i] = tab[i - 1];
+            return tab;
+        }
+
+        // Allowed peak c consistent with the DARKENED image: c = F(c) where F(c) = allowed peak for the load of the image after the table for c.
+        // F is non-increasing in c (more darkening -> less load -> higher allowed peak), so the fixed point is unique and bisection finds it
+        // without oscillating. Lower bound c0 = allowed peak for the untouched image; upper bound D.
+        public unsafe double SolveFree(float* grid, float* gridMax, double pk, out double mean, out double peak, out double f1, out double f2, out int iters)
+        {
+            double D = DisplayPeak, thr1 = P("Thr1", 250), thr2 = P("Thr2", 500);
+            Stats(grid, null, null, 0, thr1, thr2, out mean, out peak, out f1, out f2);
+            double c0 = CurveLike(mean, peak, f1, f2);
+            iters = 0;
+            if (P("CurveLikeOverride", 0) > 0 || pk * P("PeakMargin", 2.0) <= c0 || c0 >= D - 1.0) return c0;   // the scene has no level above the allowed peak: nothing to darken
+            const int cells = 4096;
+            if (kCell == null || kCell.Length != cells) kCell = new double[cells];
+            for (int i = 0; i < cells; i++) kCell[i] = 255.0 * PqFromNits(Math.Max(gridMax[i], 0.0));
+            double lo = c0, hi = D; int maxIt = (int)Math.Max(1, Math.Min(16, P("FeedbackIters", 8)));
+            for (int it = 0; it < maxIt; it++)
+            {
+                double c = 0.5 * (lo + hi);
+                double[] tab = NitsTableFree(c, pk);
+                Stats(grid, gridMax, tab, 1.0, thr1, thr2, out double m2_, out double p2_, out double a1, out double a2);
+                double F = CurveLike(m2_, p2_, a1, a2);
+                iters = it + 1; mean = m2_; peak = p2_; f1 = a1; f2 = a2;
+                if (F >= c) lo = c; else hi = c;
+                if (hi - lo < 0.004 * lo) break;
+            }
+            return lo;
         }
 
         // ---- ABL feedback solve ----
@@ -319,6 +370,9 @@ namespace AblOverlay
             add("LutMeasHz", "Measurements per second (0 = every frame)", "LUT", "float", 0, 0, 60, null);
             add("LutMaxHz", "Max ramp updates per second", "LUT", "float", 60, 1, 480, null);
             add("LutMinChange", "Skip ramp updates smaller than (nits)", "LUT", "float", 2, 0, 50, null);
+            add("AblFree", "ABL-free (experimental): darken the highlights so the panel never dims, instead of lifting. Overrides the tone curve", "LUT", "bool", 0, 0, 1, null);
+            add("AblFreeRelease", "ABL-free: release time, scene gets darker (s per 4x change; darkening is always instant)", "LUT", "float", 1, 0, 5, null);
+            add("AblFreeKnee", "ABL-free: highlights start to be rolled off at this fraction of the allowed peak", "LUT", "float", 0.8, 0.3, 0.99, null);
             return l;
         }
     }

@@ -118,7 +118,7 @@ float2 main(float4 pos : SV_Position) : SV_Target
                 float* grid = stackalloc float[4096]; float* gridMax = stackalloc float[4096];
                 int head = 0, tail = 0, count = 0;
                 bool haveSmooth = false; double sMean = 0, sPeak = 0, sF1 = 0, sF2 = 0, lastT = 0, rMean = 0, rPeak = 0, rF1 = 0, rF2 = 0, sPkc = 0, rPkc = 0, lastPkc = -1, fT = -1, fPk = -1, flkPivot = 0, flkDir = 0, flkScore = 0; bool flkDamped = false;
-                var cutDet = new SceneCutDetector(); var follower = new AblFollower((n, d) => lutP.TryGetValue(n, out double fv) ? fv : d); double cutBoostUntil = -1; bool cutNow = false; double lastMeasT = -1e9, solvedC = -1, dMean = 0, dPeak = 0, dF1 = 0, dF2 = 0; int dIters = 0; double target = model.DisplayPeak, lastApplied = -1, lastSetT = -1e9, lastCheckT = 0, fpsT = 0; int measures = 0, updates = 0; bool warned = false;
+                var cutDet = new SceneCutDetector(); var follower = new AblFollower((n, d) => (model.AblFreeOn && (n == "NearSlow" || n == "SnapStep" || n == "AntiFlicker")) ? 0 : (lutP.TryGetValue(n, out double fv) ? fv : d)); double cutBoostUntil = -1; bool cutNow = false; double lastMeasT = -1e9, solvedC = -1, dMean = 0, dPeak = 0, dF1 = 0, dF2 = 0; int dIters = 0; double target = model.DisplayPeak, lastApplied = -1, lastSetT = -1e9, lastCheckT = 0, fpsT = 0; int measures = 0, updates = 0; bool warned = false;
                 string result = "stop";
 
                 ushort[] lastRamp = null; string runStatus = "Running - LUT mode (gamma ramp) on " + dname + " (" + W + "x" + H + ")", pausedStatus = "Paused (overlay off) - LUT mode on " + dname;
@@ -217,12 +217,13 @@ float2 main(float4 pos : SV_Position) : SV_Target
                         double dt = Math.Min((now - lastT) / 1000.0, 5.0); lastT = now;
                         double tauU = lutP.TryGetValue("TauUp", out double tu) ? tu : 0, tauD = lutP.TryGetValue("TauDown", out double td) ? td : 0;
                         double tauR = lutP.TryGetValue("TauPeakRelease", out double tpr) ? tpr : 0;
-                        if (lutP.TryGetValue("LinearFollow", out double lf) ? lf > 0.5 : true)
+                        if (model.AblFreeOn) { tauU = 0; tauD = lutP.TryGetValue("AblFreeRelease", out double afr) ? afr : 1.0; }   // darken at once when the scene gets brighter; brighten back at this speed
+                        if (model.AblFreeOn || (lutP.TryGetValue("LinearFollow", out double lf) ? lf > 0.5 : true))
                         {
                             // raw measurement, then the allowed peak follows its target at constant speed in log brightness
                             // (time = seconds for a 4x change); the peak rises instantly and falls at constant speed
                             sMean = rMean; sPeak = rPeak; sF1 = rF1; sF2 = rF2;
-                            if (fresh || solvedC < 0) solvedC = model.SolveCurveLike(grid, gridMax, fPk < 0 ? rPkc : fPk, solvedC, out dMean, out dPeak, out dF1, out dF2, out dIters);   // allowed peak consistent with the lifted image
+                            if (fresh || solvedC < 0) solvedC = model.AblFreeOn ? model.SolveFree(grid, gridMax, fPk < 0 ? rPkc : fPk, out dMean, out dPeak, out dF1, out dF2, out dIters) : model.SolveCurveLike(grid, gridMax, fPk < 0 ? rPkc : fPk, solvedC, out dMean, out dPeak, out dF1, out dF2, out dIters);   // allowed peak consistent with the lifted image
                             double tRaw = solvedC;
                             follower.Step(now, dt, tRaw, rPkc, cutNow, tauU, tauD, tauR, rMean);
                             if (cutNow) cutNow = false;
@@ -239,7 +240,7 @@ float2 main(float4 pos : SV_Position) : SV_Target
                             target = model.CurveLike(sMean, sPeak, sF1, sF2);
                         }
                         LutDebug.Push(now / 1000.0, sMean, sPeak, sPkc, target, sF1, sF2);
-                        if (now - lastSetT >= interval && (lastApplied < 0 || Math.Abs(target - lastApplied) >= minChg || (model.HybridOn && Math.Abs(sPkc - lastPkc) >= minChg)))
+                        if (now - lastSetT >= interval && (lastApplied < 0 || Math.Abs(target - lastApplied) >= minChg || ((model.HybridOn || model.AblFreeOn) && Math.Abs(sPkc - lastPkc) >= minChg)))
                         {
                             lastRamp = model.BuildRamp(target, sPkc); LutDebug.SetRamp(lastRamp);
                             bool ok = ramp.Apply(lastRamp); rampTouched = true;

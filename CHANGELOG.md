@@ -1,5 +1,14 @@
 # Changelog
 
+## ABL-free mode (experimental, LUT mode only, untested on real hardware)
+
+New checkbox **ABL-free (experimental)** in the LUT group of the parameter window (off by default; it replaces the tone curve while on). Instead of lifting the image to make up for what the panel will dim, it **darkens the highlights** so the displayed picture never asks for more than the panel can do at that load, so the panel's ABL should never engage and the brightness stays steady. The idea is to keep as much HDR punch as the panel allows:
+- The allowed peak is solved for the darkened image (darkening lowers the load, which raises the allowed peak), by bisection, so there is no oscillation.
+- Below a knee (`AblFreeKnee`, 0.8 of the allowed peak) nothing changes; above it the levels roll off so the frame's brightest level (measured peak x *Peak margin*) lands on the allowed peak, and nothing goes above it.
+- If the scene has no level above the allowed peak, the image is not touched at all.
+- Darkening is always instant when the scene gets brighter; brightening back uses `AblFreeRelease` (default 1 s per 4x change). The slow near-point fades, snap and anti-flicker are not used in this mode.
+- It relies on the same ABL profile as the lift mode, so a good calibration matters.
+
 ## Defaults (experimental)
 
 - Near-point transitions are on by default: longest fade 3.5, fade time 2.5 s, far-change speed-up 15, attack/release 0 (LUT mode, Hybrid shader, exported shaders).

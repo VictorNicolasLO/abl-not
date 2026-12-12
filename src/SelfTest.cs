@@ -72,6 +72,40 @@ namespace AblOverlay
             var r = model.BuildRamp(400, 600); bool rm = true; for (int i = 1; i < 256; i++) if (r[i] < r[i - 1]) rm = false;
             Check(rm, "ramp monotone");
 
+            // 5b. ABL-free mode: never above the allowed peak, untouched below the knee, identity when the scene has no highlight above it
+            {
+                var pf = new Dictionary<string, double> { ["AblFree"] = 1 };
+                var mf = new LutModel((n, d) => pf.TryGetValue(n, out double v) ? v : d);
+                foreach (double cc in new[] { 200.0, 300, 500, 800 })
+                {
+                    var tab = mf.NitsTableFree(cc, 600); bool mono = true, cap = true, ident = true;
+                    for (int i = 0; i < 256; i++)
+                    {
+                        double x = LutModel.PqToNits(i / 255.0);
+                        if (i > 0 && tab[i] < tab[i - 1] - 1e-9) mono = false;
+                        if (tab[i] > cc + 1e-6) cap = false;
+                        if (x <= 0.8 * cc && Math.Abs(tab[i] - x) > 1e-6) ident = false;
+                    }
+                    Check(mono && cap && ident, "ABL-free table for c=" + cc + ": monotone " + mono + ", capped at c " + cap + ", untouched below the knee " + ident);
+                    double at = 0; for (int i = 0; i < 256; i++) if (LutModel.PqToNits(i / 255.0) >= 1200) { at = tab[i]; break; }
+                    Check(Math.Abs(at - cc) < 0.02 * cc, "ABL-free: the frame's top level (pk x margin = 1200) lands on c=" + cc + " (got " + at.ToString("0") + ")");
+                }
+                var low = mf.NitsTableFree(300, 100); bool same = true;
+                for (int i = 0; i < 256; i++) { double x = LutModel.PqToNits(i / 255.0); if (Math.Abs(low[i] - Math.Min(x, 300)) > 1e-6) same = false; }
+                Check(same, "ABL-free: a scene with no highlight above the allowed peak is not darkened");
+
+                // solve: a bright 25 % window at 800 nits needs darkening; the solution sits between the untouched estimate and the display peak
+                Window(g, gm, 25, 800, 2);
+                double cF = mf.SolveFree(g, gm, 800, out double mF, out double pF, out double a1F, out double a2F, out int itF);
+                double c0 = mf.CurveLike(0.25 * 800 + 0.75 * 2, 800, 0.25, 0.25);
+                Check(cF > c0 + 1 && cF <= D + 1e-6 && itF > 0, "ABL-free solve: c=" + cF.ToString("0") + " is above the untouched estimate " + c0.ToString("0") + " (iters " + itF + ")");
+                Window(g, gm, 5, 150, 2);
+                double cG = mf.SolveFree(g, gm, 150, out mF, out pF, out a1F, out a2F, out itF);
+                Check(itF == 0 && cG > D * 0.9, "ABL-free solve: a dim scene is left alone (c=" + cG.ToString("0") + ", iters " + itF + ")");
+                var rf = mf.BuildRamp(300, 600); bool rmf = true; for (int i = 1; i < 256; i++) if (rf[i] < rf[i - 1]) rmf = false;
+                Check(rmf && rf[255] <= (ushort)Math.Round(LutModel.PqFromNits(300) * 65535.0) + 1, "ABL-free ramp is monotone and tops out at the allowed peak");
+            }
+
             // 6. scene-cut detector: gain changes and flashes are not cuts, a new picture is
             {
                 var det = new SceneCutDetector(); float* a = stackalloc float[4096]; float* b = stackalloc float[4096];
