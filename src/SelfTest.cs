@@ -137,6 +137,31 @@ namespace AblOverlay
                 Check(rm2, "keep-highlights ramp is monotone");
             }
 
+            // 5d. dynamic tone mapping (histogram)
+            {
+                Func<(string, double)[], LutModel> Mk = a => { var d = new Dictionary<string, double>(); foreach (var kv in a) d[kv.Item1] = kv.Item2; return new LutModel((n, dv) => d.TryGetValue(n, out double v) ? v : dv); };
+                Func<int, double> PqN = i => LutModel.PqToNits(i / 255.0); Func<double, double> PqFromN = x => LutModel.PqFromNits(x);
+                Func<double[], double, double> InterpT = (t, x) => LutModel.InterpTab(t, x);
+                var md = Mk(new[] { ("Dtm", 1.0), ("DtmTarget", 1000.0), ("DtmKnee", 0.6), ("DtmHist", 0.5) });
+                var hist = new double[256]; for (int i = 0; i < 256; i++) hist[i] = 1.0;
+                var idt = md.DtmTable(hist, 900);
+                bool same = true; for (int i = 0; i < 256; i++) if (Math.Abs(idt[i] - PqN(i)) > 1e-6) same = false;
+                Check(same, "DTM: a scene under the target is untouched");
+                double[] tb = md.DtmTable(hist, 4000); bool mono = true, ok600 = true, top = Math.Abs(InterpT(tb, 4000) - 1000) < 15, le = true;
+                for (int i = 1; i < 256; i++) if (tb[i] < tb[i - 1]) mono = false;
+                for (int i = 0; i < 256; i++) { double x = PqN(i); if (x <= 600 && Math.Abs(tb[i] - x) > 1e-6) ok600 = false; if (tb[i] > 1000.0001) le = false; }
+                Check(mono && ok600 && top && le, "DTM: 4000 -> 1000 table: monotone " + mono + ", below knee untouched " + ok600 + ", scene peak lands on the target " + top + ", never above target " + le);
+                var h2 = new double[256]; for (int i = 0; i < 256; i++) h2[i] = (PqN(i) > 2000 && PqN(i) < 3000) ? 50 : 0.1;   // lots of pixels around 2000-3000
+                var tb2 = md.DtmTable(h2, 4000); var m0 = Mk(new[] { ("Dtm", 1.0), ("DtmTarget", 1000.0), ("DtmHist", 0.0) }); var tb0 = m0.DtmTable(h2, 4000);
+                double sl2 = InterpT(tb2, 3000) - InterpT(tb2, 2000), sl0 = InterpT(tb0, 3000) - InterpT(tb0, 2000);
+                Check(sl2 > sl0, "DTM: the histogram gives the populated range more room (" + sl2.ToString("0") + " vs " + sl0.ToString("0") + " nits)");
+                var mc = Mk(new[] { ("Dtm", 1.0), ("DtmTarget", 10000.0) });
+                var tc = mc.DtmTable(hist, 8000); bool idc = true; for (int i = 0; i < 256; i++) if (Math.Abs(tc[i] - PqN(i)) > 1e-6) idc = false;
+                Check(idc, "DTM: target 10000 with an 8000-nit scene is untouched");
+                md.DtmTab = tb; var rr = md.BuildRamp(1000, 600); bool rmm = true; for (int i = 1; i < 256; i++) if (rr[i] < rr[i - 1]) rmm = false;
+                Check(rmm && rr[255] <= (ushort)Math.Round(PqFromN(1000) * 65535) + 2, "DTM + lift ramp is monotone and tops out at the target");
+            }
+
             // 6. scene-cut detector: gain changes and flashes are not cuts, a new picture is
             {
                 var det = new SceneCutDetector(); float* a = stackalloc float[4096]; float* b = stackalloc float[4096];

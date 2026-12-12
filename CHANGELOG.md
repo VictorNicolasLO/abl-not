@@ -1,3 +1,7 @@
+## Dynamic tone mapping (experimental, LUT mode only, untested on real hardware)
+
+New independent checkbox **Dynamic tone mapping** (own group in the parameter window; it runs *before* the lift / ABL-free stage, so the modes can be combined). Each measurement builds a histogram of the frame and a scene peak (percentile `DtmPeakPct` x `DtmPeakMargin`, instant attack, `DtmRelease`). The range between `DtmKnee` x target and the scene peak is squeezed into the target peak (`DtmTarget`, up to 10000 nits, 0 = display peak); everything below the knee is untouched. `DtmHist` decides how much the slope follows the histogram (populated ranges keep more room). It never lifts: a frame whose peak is under the target is left alone. Limits: one ramp for R, G and B, so hue is only exactly kept below the knee; the 64x64 grid is coarse; selftests only.
+
 # Changelog
 
 ## ABL-free mode, now with a second variant (experimental, LUT mode only, untested on real hardware)
