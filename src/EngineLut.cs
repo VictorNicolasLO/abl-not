@@ -269,7 +269,7 @@ float2 main(float4 pos : SV_Position) : SV_Target
                     {
                         double sec = (now - fpsT) / 1000.0;
                         double win = Math.Min(1, Math.Max(0, sMean / Math.Max(sPeak, 1.0))) * 100.0;
-                        Perf = (measures / sec).ToString("0") + " meas/s | " + (updates / sec).ToString("0") + " ramp/s | curve_like " + lastApplied.ToString("0") + " nits | mean " + sMean.ToString("0") + " nits | window ~" + win.ToString("0") + "%";
+                        Perf = (measures / sec).ToString("0") + " meas/s | " + (updates / sec).ToString("0") + " ramp/s | curve_like " + lastApplied.ToString("0") + " nits | mean " + sMean.ToString("0") + " nits | window ~" + win.ToString("0") + "%" + (model.DtmOn ? " | DTM scene peak " + dtmS.ToString("0") + " -> target " + model.DtmTarget.ToString("0") + (dtmS <= model.DtmTarget * 1.0005 ? " (nothing above the target: no change)" : " (compressing)") : "");
                         fpsT = now; measures = updates = 0;
                     }
                 }
