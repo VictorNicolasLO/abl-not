@@ -162,6 +162,20 @@ namespace AblOverlay
                 Check(rmm && rr[255] <= (ushort)Math.Round(PqFromN(1000) * 65535) + 2, "DTM + lift ramp is monotone and tops out at the target");
             }
 
+            // 5e. AblFree mode 3: the histogram curve is the tone curve
+            {
+                var d3 = new Dictionary<string, double>(); d3["AblFree"] = 3; var m3 = new LutModel((n, dv) => d3.TryGetValue(n, out double v) ? v : dv);
+                var hh = new double[256]; for (int i = 0; i < 256; i++) hh[i] = 1.0; m3.DtmHistCur = hh; m3.DtmSCur = 4000;
+                float* g3 = stackalloc float[4096]; float* gm3 = stackalloc float[4096]; Window(g3, gm3, 10, 4000, 60);
+                double u3 = m3.SolveFree(g3, gm3, 4000, out double a3, out double b3, out double c3, out double e3, out int i3);
+                double D3 = m3.DisplayPeak, c0_ = m3.CurveLike(a3, b3, c3, e3);
+                var tt = m3.NitsTableHist(u3); bool mo = true; for (int i = 1; i < 256; i++) if (tt[i] < tt[i - 1]) mo = false;
+                Check(mo && u3 >= 1 && u3 <= D3 && Math.Abs(LutModel.InterpTab(tt, 4000) - u3) < 0.02 * u3, "mode 3: the scene peak lands on the allowed peak " + u3.ToString("0") + " (iters " + i3 + "), table monotone " + mo);
+                m3.DtmSCur = 100; double u4_ = m3.SolveFree(g3, gm3, 100, out a3, out b3, out c3, out e3, out i3); var t4 = m3.NitsTableHist(u4_); bool id4 = true; for (int i = 0; i < 256; i++) if (Math.Abs(t4[i] - LutModel.PqToNits(i / 255.0)) > 1e-6) id4 = false;
+                Check(id4, "mode 3: a scene under the allowed peak is untouched");
+                var r3 = m3.BuildRamp(u3, 4000); bool rm3 = true; for (int i = 1; i < 256; i++) if (r3[i] < r3[i - 1]) rm3 = false; Check(rm3, "mode 3 ramp is monotone");
+            }
+
             // 6. scene-cut detector: gain changes and flashes are not cuts, a new picture is
             {
                 var det = new SceneCutDetector(); float* a = stackalloc float[4096]; float* b = stackalloc float[4096];

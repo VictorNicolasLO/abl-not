@@ -1,3 +1,7 @@
+## ABL-free mode 3: histogram tone curve (experimental, LUT mode only, untested on real hardware)
+
+**ABL-free → "Histogram tone curve"** replaces the tone curve (and the lift) with the DTM histogram curve: the scene range (histogram peak, up to 10000 nits) is squeezed into the allowed peak that the panel can hold for that very image (same fixed-point solve as the other ABL-free modes), the slope following the histogram (`DtmHist`, `DtmKnee`, `DtmPeakPct`, `DtmPeakMargin`, `DtmRelease`, `DtmSmooth`). Nothing is touched when the scene is already under the allowed peak. The separate Dynamic tone mapping checkbox is a fixed-target pre-stage and is ignored in this mode.
+
 ## Dynamic tone mapping (experimental, LUT mode only, untested on real hardware)
 
 New independent checkbox **Dynamic tone mapping** (own group in the parameter window; it runs *before* the lift / ABL-free stage, so the modes can be combined). Each measurement builds a histogram of the frame and a scene peak (percentile `DtmPeakPct` x `DtmPeakMargin`, instant attack, `DtmRelease`). The range between `DtmKnee` x target and the scene peak is squeezed into the target peak (`DtmTarget`, up to 10000 nits, 0 = display peak); everything below the knee is untouched. `DtmHist` decides how much the slope follows the histogram (populated ranges keep more room). It never lifts: a frame whose peak is under the target is left alone. Limits: one ramp for R, G and B, so hue is only exactly kept below the knee; the 64x64 grid is coarse; selftests only.

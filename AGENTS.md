@@ -114,6 +114,7 @@ Latest pushed commit on `experimental` at handoff: `91ba034` (adds `USERGUIDE.md
 Recently done (all pushed): release reduced to the x64 zip; Calibrate window refreshes the capture list by itself; near-point options renamed "Anti-flicker: …" and long labels wrap in the parameter window; LUT mode now seeds every uniform default before applying saved config (so new options such as `NearSlow` are on when missing from an old JSON); the phone's "Start (PC decides the mode)" now takes raw photos when the PC is in the normal Calibrate window (`/v2/mode`), and closing Calibrate V2 while armed disarms it.
 
 **Unverified or open:**
+- ABL-free mode 3 (histogram tone curve, `NitsTableHist`): selftests only.
 - Dynamic tone mapping (LUT mode, `Dtm*` params, `LutModel.DtmTable`, applied to the grid in `EngineLut` before the solvers and composed in `BuildRamp`): selftests only, never run on hardware.
 - ABL-free mode (LUT mode, `AblFree` combo: 1 mute highlights = `NitsTableFree`/`SolveFree`, 2 keep highlights and darken the rest = `NitsTableKeep`/`SolveKeep`; knobs `AblFreeMaxDark`, `AblFreeShadow`, `AblFreeRelease`, `AblFreeKnee`): new, covered by selftests only; never run on real hardware. Whether the panel really stops dimming when the picture stays under the profile is the assumption to confirm.
 - Shader-side near-point transitions (Hybrid shader) and the exported shaders: never compiled by a real HLSL compiler here, never run on hardware.

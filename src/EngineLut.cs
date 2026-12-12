@@ -180,7 +180,7 @@ float2 main(float4 pos : SV_Position) : SV_Target
                             for (int y = 0; y < 64; y++) { float* row = (float*)((byte*)m.Data + (long)y * m.RowPitch); for (int x = 0; x < 64; x++) { grid[y * 64 + x] = row[x * 2]; gridMax[y * 64 + x] = row[x * 2 + 1]; } }
                             ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, uint, void>)Com.S(ctx, 15))(ctx, stg[tail], 0);      // Unmap
                             fresh = true;
-                            if (model.DtmOn)
+                            if (model.DtmOn || model.AblFreeMode == 3)
                             {   // dynamic tone mapping first: the scene histogram and peak (smoothed in time), then the grid goes through the table so the later stages see the compressed image
                                 double dtn = Math.Min(Math.Max((sw.Elapsed.TotalMilliseconds - dtmLastT) / 1000.0, 0), 1.0); dtmLastT = sw.Elapsed.TotalMilliseconds;
                                 double raw = model.DtmHistogram(gridMax, dtmRaw, lutP.TryGetValue("DtmPeakPct", out double dpp) ? dpp : 99.9) * (lutP.TryGetValue("DtmPeakMargin", out double dpm) ? dpm : 1.5);
@@ -188,8 +188,8 @@ float2 main(float4 pos : SV_Position) : SV_Target
                                 if (dtmS <= 0) da = 1.0; for (int b = 0; b < 256; b++) dtmHist[b] += (dtmRaw[b] - dtmHist[b]) * da;
                                 double drl = lutP.TryGetValue("DtmRelease", out double drv) ? drv : 1.0;
                                 raw = Math.Min(raw, 10000.0); dtmS = raw >= dtmS ? raw : Math.Max(raw, dtmS * Math.Exp(-dtn / Math.Max(drl, 1e-3) * 1.386));   // instant attack, release = s per 4x change
-                                model.DtmTab = model.DtmTable(dtmHist, dtmS); if (Math.Abs(dtmS - dtmLastDirtyS) > 0.01 * dtmS || sw.Elapsed.TotalMilliseconds - dtmLastDirtyT > 150) { dtmDirty = true; dtmLastDirtyS = dtmS; dtmLastDirtyT = sw.Elapsed.TotalMilliseconds; }
-                                model.DtmApply(grid, model.DtmTab); model.DtmApply(gridMax, model.DtmTab);
+                                model.DtmHistCur = dtmHist; model.DtmSCur = dtmS; bool pre = model.DtmOn && model.AblFreeMode != 3; model.DtmTab = pre ? model.DtmTable(dtmHist, dtmS) : null; if (Math.Abs(dtmS - dtmLastDirtyS) > 0.01 * dtmS || sw.Elapsed.TotalMilliseconds - dtmLastDirtyT > 150) { dtmDirty = true; dtmLastDirtyS = dtmS; dtmLastDirtyT = sw.Elapsed.TotalMilliseconds; }
+                                if (pre) { model.DtmApply(grid, model.DtmTab); model.DtmApply(gridMax, model.DtmTab); }
                             }
                             else model.DtmTab = null;
                         }
@@ -252,7 +252,7 @@ float2 main(float4 pos : SV_Position) : SV_Target
                             target = model.CurveLike(sMean, sPeak, sF1, sF2);
                         }
                         LutDebug.Push(now / 1000.0, sMean, sPeak, sPkc, target, sF1, sF2);
-                        if (now - lastSetT >= interval && (lastApplied < 0 || Math.Abs(target - lastApplied) >= minChg || ((model.HybridOn || model.AblFreeOn) && Math.Abs(sPkc - lastPkc) >= minChg) || (model.DtmOn && dtmDirty)))
+                        if (now - lastSetT >= interval && (lastApplied < 0 || Math.Abs(target - lastApplied) >= minChg || ((model.HybridOn || model.AblFreeOn) && Math.Abs(sPkc - lastPkc) >= minChg) || ((model.DtmOn || model.AblFreeMode == 3) && dtmDirty)))
                         {
                             lastRamp = model.BuildRamp(target, sPkc); LutDebug.SetRamp(lastRamp);
                             bool ok = ramp.Apply(lastRamp); rampTouched = true;
@@ -269,7 +269,7 @@ float2 main(float4 pos : SV_Position) : SV_Target
                     {
                         double sec = (now - fpsT) / 1000.0;
                         double win = Math.Min(1, Math.Max(0, sMean / Math.Max(sPeak, 1.0))) * 100.0;
-                        Perf = (measures / sec).ToString("0") + " meas/s | " + (updates / sec).ToString("0") + " ramp/s | curve_like " + lastApplied.ToString("0") + " nits | mean " + sMean.ToString("0") + " nits | window ~" + win.ToString("0") + "%" + (model.DtmOn ? " | DTM scene peak " + dtmS.ToString("0") + " -> target " + model.DtmTarget.ToString("0") + (dtmS <= model.DtmTarget * 1.0005 ? " (nothing above the target: no change)" : " (compressing)") : "");
+                        Perf = (measures / sec).ToString("0") + " meas/s | " + (updates / sec).ToString("0") + " ramp/s | curve_like " + lastApplied.ToString("0") + " nits | mean " + sMean.ToString("0") + " nits | window ~" + win.ToString("0") + "%" + ((model.DtmOn || model.AblFreeMode == 3) ? " | DTM scene peak " + dtmS.ToString("0") + " -> target " + (model.AblFreeMode == 3 ? lastApplied : model.DtmTarget).ToString("0") + (dtmS <= (model.AblFreeMode == 3 ? lastApplied : model.DtmTarget) * 1.0005 ? " (nothing above the target: no change)" : " (compressing)") : "");
                         fpsT = now; measures = updates = 0;
                     }
                 }

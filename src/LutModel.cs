@@ -95,7 +95,7 @@ namespace AblOverlay
         public bool HybridOn { get { return P("HybridOn", 1) > 0.5; } }
         // ABL-free (experimental): instead of lifting the image to make up for what the panel will dim, darken the highlights so the
         // displayed picture never asks for more than the panel can do at that load (the panel's ABL then never engages)
-        public int AblFreeMode { get { return (int)Math.Round(P("AblFree", 0)); } }   // 0 off, 1 mute the highlights, 2 keep the highlights and darken the rest
+        public int AblFreeMode { get { return (int)Math.Round(P("AblFree", 0)); } }   // 0 off, 1 mute the highlights, 2 keep the highlights and darken the rest, 3 histogram tone curve (DTM curve replaces the tone curve)
         public bool AblFreeOn { get { return AblFreeMode > 0; } }
 
         // The shader's tone curves (CurveType): f(x) for input nits x, total gain g = D / curve_like, display peak D. x -> D maps to D for all of them.
@@ -150,8 +150,8 @@ namespace AblOverlay
         // Hybrid (optional): pk = brightest channel of the frame; part of the gain is a linear lift, the curve handles the rest.
         public ushort[] BuildRamp(double curveLike, double pk)
         {
-            double[] f = AblFreeMode == 2 ? NitsTableKeep(curveLike, pk) : AblFreeMode == 1 ? NitsTableFree(curveLike, pk) : NitsTable(curveLike, pk);
-            var dt = DtmTab; if (DtmOn && dt != null) { var f2 = new double[256]; for (int i = 0; i < 256; i++) f2[i] = InterpTab(f, dt[i]); f = f2; }   // DTM first, then the ABL stage
+            double[] f = AblFreeMode == 3 ? NitsTableHist(curveLike) : AblFreeMode == 2 ? NitsTableKeep(curveLike, pk) : AblFreeMode == 1 ? NitsTableFree(curveLike, pk) : NitsTable(curveLike, pk);
+            var dt = DtmTab; if (DtmOn && AblFreeMode != 3 && dt != null) { var f2 = new double[256]; for (int i = 0; i < 256; i++) f2[i] = InterpTab(f, dt[i]); f = f2; }   // DTM first, then the ABL stage
             var ramp = new ushort[256];
             for (int i = 0; i < 256; i++)
             {
@@ -220,9 +220,12 @@ namespace AblOverlay
             for (int b = 255; b >= 0; b--) { acc += counts[b]; if (acc > need) { top = b; break; } top = b; }
             return PqToNits((top + 1) / 256.0);
         }
-        public double[] DtmTable(double[] hist, double S)
+        public double[] DtmTable(double[] hist, double S) { return DtmTableT(hist, S, DtmTarget); }
+        public double[] DtmHistCur; public double DtmSCur;   // set by the engine: smoothed histogram and scene peak of the frame (used by AblFree mode 3)
+        public double[] NitsTableHist(double c) { return DtmTableT(DtmHistCur ?? new double[256], DtmSCur, Math.Min(Math.Max(c, 1.0), DisplayPeak)); }
+        public double[] DtmTableT(double[] hist, double S, double T)
         {
-            double T = DtmTarget, k = T * Math.Min(Math.Max(P("DtmKnee", 0.6), 0.1), 0.95), al = Math.Min(Math.Max(P("DtmHist", 0.5), 0), 1);
+            double k = T * Math.Min(Math.Max(P("DtmKnee", 0.6), 0.1), 0.95), al = Math.Min(Math.Max(P("DtmHist", 0.5), 0), 1);
             var tab = new double[256]; for (int i = 0; i < 256; i++) tab[i] = PqToNits(i / 255.0);
             S = Math.Min(S, 10000.0); if (S <= T * 1.0005) return tab;   // nothing above the target in this frame: never lifts, never touches
             double uk = PqFromNits(k), us = PqFromNits(S), ut = PqFromNits(T), span = us - uk; if (span <= 1e-6) return tab;
@@ -278,7 +281,7 @@ namespace AblOverlay
             Stats(grid, null, null, 0, thr1, thr2, out mean, out peak, out f1, out f2);
             double c0 = CurveLike(mean, peak, f1, f2);
             iters = 0;
-            if (P("CurveLikeOverride", 0) > 0 || pk * P("PeakMargin", 2.0) <= c0 || c0 >= D - 1.0) return c0;   // the scene has no level above the allowed peak: nothing to darken
+            if (P("CurveLikeOverride", 0) > 0 || (AblFreeMode == 3 ? DtmSCur <= c0 * 1.0005 : pk * P("PeakMargin", 2.0) <= c0) || c0 >= D - 1.0) return c0;   // the scene has no level above the allowed peak: nothing to darken
             const int cells = 4096;
             if (kCell == null || kCell.Length != cells) kCell = new double[cells];
             for (int i = 0; i < cells; i++) kCell[i] = 255.0 * PqFromNits(Math.Max(gridMax[i], 0.0));
@@ -286,7 +289,7 @@ namespace AblOverlay
             for (int it = 0; it < maxIt; it++)
             {
                 double c = 0.5 * (lo + hi);
-                double[] tab = NitsTableFree(c, pk);
+                double[] tab = AblFreeMode == 3 ? NitsTableHist(c) : NitsTableFree(c, pk);
                 Stats(grid, gridMax, tab, 1.0, thr1, thr2, out double m2_, out double p2_, out double a1, out double a2);
                 double F = CurveLike(m2_, p2_, a1, a2);
                 iters = it + 1; mean = m2_; peak = p2_; f1 = a1; f2 = a2;
@@ -490,7 +493,7 @@ namespace AblOverlay
             add("LutMeasHz", "Measurements per second (0 = every frame)", "LUT", "float", 0, 0, 60, null);
             add("LutMaxHz", "Max ramp updates per second", "LUT", "float", 60, 1, 480, null);
             add("LutMinChange", "Skip ramp updates smaller than (nits)", "LUT", "float", 2, 0, 50, null);
-            add("AblFree", "ABL-free (experimental, replaces the lift and the tone curve)", "LUT", "int", 0, 0, 2, new[] { "Off (lift)", "Mute the highlights to what the panel allows", "Keep the highlights, darken the rest" });
+            add("AblFree", "ABL-free (experimental, replaces the lift and the tone curve)", "LUT", "int", 0, 0, 3, new[] { "Off (lift)", "Mute the highlights to what the panel allows", "Keep the highlights, darken the rest", "Histogram tone curve (squeeze the scene range into what the panel allows)" });
             add("AblFreeMaxDark", "ABL-free (keep highlights): strongest darkening (power, 1 = none)", "LUT", "float", 2, 1.05, 3, null);
             add("AblFreeShadow", "ABL-free (keep highlights): levels below this are left alone, the curve starts here (nits)", "LUT", "float", 20, 0, 100, null);
             add("AblFreeRelease", "ABL-free: release time, scene gets darker (s per 4x change; darkening is always instant)", "LUT", "float", 1, 0, 5, null);
