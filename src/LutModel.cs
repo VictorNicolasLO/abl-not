@@ -198,7 +198,7 @@ namespace AblOverlay
         // Replaces the tone curve (and the Hybrid linear + curve split) while on. With c = the allowed peak for this scene, g = D / c is the lift that
         // cancels the panel's dimming, as in the normal lift. The intended picture is T(x): everything below knee x Tp is kept, and the range
         // [knee x Tp, scene peak] is squeezed into Tp = min(DtmCeiling, c) with a slope that follows the histogram of the frame (levels many pixels use
-        // keep more room). The ramp is f(x) = min(T(x) x g, D). A scene whose peak is under Tp is only lifted, never compressed.
+        // keep more room). The ramp is f(x) = min(T(x) x g, D). A scene whose peak is under Tp is stretched towards Tp (DtmExpand) for punch.
         // The ramp is the same for R, G and B, so colours are exactly kept only where all channels are under the knee.
         public bool DtmOn { get { return P("Dtm", 0) > 0.5; } }
         public double DtmCeiling { get { double v = P("DtmCeiling", 0); return v <= 0 ? DisplayPeak : Math.Min(v, 10000); } }
@@ -220,10 +220,14 @@ namespace AblOverlay
         // T(x): the intended (displayed) picture, same layout as NitsTable (x_j = PqToNits(j / 255))
         public double[] DtmCurve(double[] hist, double S, double Tp)
         {
-            double k = Tp * Math.Min(Math.Max(P("DtmKnee", 0.6), 0.1), 0.95), al = Math.Min(Math.Max(P("DtmHist", 0.5), 0), 1);
+            double al = Math.Min(Math.Max(P("DtmHist", 0.7), 0), 1);
+            S = Math.Min(S, 10000.0);
+            // where the scene peak S lands: above Tp it is compressed to Tp; below Tp it is stretched towards Tp (DtmExpand, at most DtmExpandMax x S) for punch
+            double Tout = S > Tp ? Tp : S + (Math.Min(Tp, S * Math.Max(P("DtmExpandMax", 2.0), 1.0)) - S) * Math.Min(Math.Max(P("DtmExpand", 0.5), 0), 1);
+            double k = Math.Min(S, Tp) * Math.Min(Math.Max(P("DtmKnee", 0.5), 0.1), 0.95);
             var tab = new double[256]; for (int i = 0; i < 256; i++) tab[i] = PqToNits(i / 255.0);
-            S = Math.Min(S, 10000.0); if (S <= Tp * 1.0005 || hist == null) return tab;   // nothing above Tp: not compressed
-            double uk = PqFromNits(k), us = PqFromNits(S), ut = PqFromNits(Tp), span = us - uk; if (span <= 1e-6) return tab;
+            if (hist == null || S < 1.0 || (S <= Tp * 1.0005 && Tout <= S * 1.0005)) return tab;   // nothing to compress or to stretch
+            double uk = PqFromNits(k), us = PqFromNits(S), ut = PqFromNits(Tout), span = us - uk; if (span <= 1e-6) return tab;
             var mass = new double[256]; var ov = new double[256]; double hr = 0, tot = 0;
             for (int j = 0; j < 256; j++) { double a = Math.Max(j / 256.0, uk), b = Math.Min((j + 1) / 256.0, us); ov[j] = Math.Max(0, b - a); hr += hist[j] * (ov[j] * 256.0); }
             for (int j = 0; j < 256; j++) { mass[j] = (1.0 - al) * ov[j] / span + (hr > 1e-9 ? al * hist[j] * ov[j] * 256.0 / hr : al * ov[j] / span); tot += mass[j]; }
@@ -233,7 +237,7 @@ namespace AblOverlay
                 double x = tab[i]; if (x <= k) continue;
                 double p = Math.Min(PqFromNits(x), us), c = 0;
                 for (int j = 0; j < 256; j++) { if (ov[j] <= 0) continue; double a = Math.Max(j / 256.0, uk); c += mass[j] * Math.Min(Math.Max((p - a) / ov[j], 0), 1); }
-                tab[i] = Math.Min(PqToNits(uk + (ut - uk) * Math.Min(c / tot, 1.0)), Tp);
+                tab[i] = Math.Min(PqToNits(uk + (ut - uk) * Math.Min(c / tot, 1.0)), Math.Max(Tout, Tp));
             }
             for (int i = 1; i < 256; i++) if (tab[i] < tab[i - 1]) tab[i] = tab[i - 1];
             return tab;
@@ -375,10 +379,12 @@ namespace AblOverlay
             add("LutMinChange", "Skip ramp updates smaller than (nits)", "LUT", "float", 2, 0, 50, null);
             add("Dtm", "Dynamic tone mapping (experimental, histogram curve; replaces the tone curve)", "Dynamic tone mapping", "bool", 0, 0, 1, null);
             add("DtmCeiling", "DTM: highest peak to show (nits, 0 = display peak; the allowed peak limits it further)", "Dynamic tone mapping", "float", 0, 0, 10000, null);
-            add("DtmKnee", "DTM: levels below this fraction of the peak are left as they are (only lifted)", "Dynamic tone mapping", "float", 0.6, 0.1, 0.95, null);
-            add("DtmHist", "DTM: histogram weight (0 = plain compression, 1 = slope follows where the pixels are)", "Dynamic tone mapping", "float", 0.5, 0, 1, null);
+            add("DtmKnee", "DTM: levels below this fraction of the scene peak are left as they are (only lifted)", "Dynamic tone mapping", "float", 0.5, 0.1, 0.95, null);
+            add("DtmHist", "DTM: histogram weight (0 = plain compression, 1 = slope follows where the pixels are: more detail in the crowded highlights)", "Dynamic tone mapping", "float", 0.7, 0, 1, null);
+            add("DtmExpand", "DTM: punch - stretch scenes whose peak is under the target towards it (0 = off, 1 = fully)", "Dynamic tone mapping", "float", 0.5, 0, 1, null);
+            add("DtmExpandMax", "DTM: punch - never stretch the scene peak by more than this factor", "Dynamic tone mapping", "float", 2, 1, 4, null);
             add("DtmPeakPct", "DTM: scene peak = this percentile of the frame (%)", "Dynamic tone mapping", "float", 99.9, 90, 100, null);
-            add("DtmPeakMargin", "DTM: scene peak safety factor (the grid cells are averages)", "Dynamic tone mapping", "float", 1.5, 1, 4, null);
+            add("DtmPeakMargin", "DTM: scene peak safety factor (the grid cells are averages)", "Dynamic tone mapping", "float", 1.15, 1, 4, null);
             add("DtmRelease", "DTM: scene peak release time (s per 4x change)", "Dynamic tone mapping", "float", 1, 0, 5, null);
             add("DtmSmooth", "DTM: histogram smoothing time (s)", "Dynamic tone mapping", "float", 0.3, 0, 3, null);
             return l;

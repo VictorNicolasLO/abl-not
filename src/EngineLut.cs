@@ -183,7 +183,7 @@ float2 main(float4 pos : SV_Position) : SV_Target
                             if (model.DtmOn)
                             {   // scene histogram and peak (smoothed in time) for the histogram tone curve
                                 double nowD = sw.Elapsed.TotalMilliseconds, dtn = Math.Min(Math.Max((nowD - dtmLastT) / 1000.0, 0), 1.0); dtmLastT = nowD;
-                                double raw = Math.Min(10000.0, model.DtmHistogram(gridMax, dtmRaw, lutP.TryGetValue("DtmPeakPct", out double dpp) ? dpp : 99.9) * (lutP.TryGetValue("DtmPeakMargin", out double dpm) ? dpm : 1.5));
+                                double raw = Math.Min(10000.0, model.DtmHistogram(gridMax, dtmRaw, lutP.TryGetValue("DtmPeakPct", out double dpp) ? dpp : 99.9) * (lutP.TryGetValue("DtmPeakMargin", out double dpm) ? dpm : 1.15));
                                 double dsm = lutP.TryGetValue("DtmSmooth", out double dsv) ? dsv : 0.3, da = (dsm <= 0 || dtmS <= 0) ? 1.0 : 1.0 - Math.Exp(-dtn / dsm);
                                 for (int b = 0; b < 256; b++) dtmHist[b] += (dtmRaw[b] - dtmHist[b]) * da;
                                 double drl = lutP.TryGetValue("DtmRelease", out double drv) ? drv : 1.0;
@@ -267,7 +267,7 @@ float2 main(float4 pos : SV_Position) : SV_Target
                     {
                         double sec = (now - fpsT) / 1000.0;
                         double win = Math.Min(1, Math.Max(0, sMean / Math.Max(sPeak, 1.0))) * 100.0;
-                        Perf = (measures / sec).ToString("0") + " meas/s | " + (updates / sec).ToString("0") + " ramp/s | curve_like " + lastApplied.ToString("0") + " nits | mean " + sMean.ToString("0") + " nits | window ~" + win.ToString("0") + "%" + (model.DtmOn ? " | DTM scene peak " + dtmS.ToString("0") + " -> peak " + Math.Min(model.DtmCeiling, lastApplied).ToString("0") + (dtmS <= Math.Min(model.DtmCeiling, lastApplied) * 1.0005 ? " (under it: only lifted)" : " (compressing)") : "");
+                        Perf = (measures / sec).ToString("0") + " meas/s | " + (updates / sec).ToString("0") + " ramp/s | curve_like " + lastApplied.ToString("0") + " nits | mean " + sMean.ToString("0") + " nits | window ~" + win.ToString("0") + "%" + (model.DtmOn ? " | DTM scene peak " + dtmS.ToString("0") + " -> peak " + Math.Min(model.DtmCeiling, lastApplied).ToString("0") + (dtmS <= Math.Min(model.DtmCeiling, lastApplied) * 1.0005 ? " (under it: " + (lutP.TryGetValue("DtmExpand", out double dex) ? dex : 0.5) .ToString("0.0") + " punch stretch)" : " (compressing)") : "");
                         fpsT = now; measures = updates = 0;
                     }
                 }

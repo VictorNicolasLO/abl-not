@@ -74,7 +74,7 @@ namespace AblOverlay
 
             // 5b. dynamic tone mapping (histogram curve + lift)
             {
-                var dd = new Dictionary<string, double>(); dd["Dtm"] = 1; dd["DtmKnee"] = 0.6; dd["DtmHist"] = 0.5;
+                var dd = new Dictionary<string, double>(); dd["Dtm"] = 1; dd["DtmKnee"] = 0.6; dd["DtmHist"] = 0.5; dd["DtmExpand"] = 0;
                 var md = new LutModel((n, dv) => dd.TryGetValue(n, out double v) ? v : dv); double Dd = md.DisplayPeak;
                 var hist = new double[256]; for (int i = 0; i < 256; i++) hist[i] = 1.0; md.DtmHistCur = hist;
                 md.DtmSCur = 200; var t1 = md.NitsTable(400, 600); bool lin = true; for (int i = 0; i < 256; i++) { double x = LutModel.PqToNits(i / 255.0); if (Math.Abs(t1[i] - Math.Min(x * Dd / 400, Dd)) > 1e-6) lin = false; }
@@ -87,7 +87,9 @@ namespace AblOverlay
                 Check(LutModel.InterpTab(t3, 2500) - LutModel.InterpTab(t3, 1500) > LutModel.InterpTab(t0, 2500) - LutModel.InterpTab(t0, 1500), "DTM: the populated range gets more room than with plain compression");
                 dd["DtmCeiling"] = 300; md.DtmHistCur = hist; md.DtmSCur = 4000; var t4 = md.NitsTable(800, 600);
                 Check(Math.Abs(LutModel.InterpTab(t4, 4000) - 300 * Dd / 800) < 0.01 * Dd, "DTM: the ceiling limits the peak when it is below the allowed peak");
-                var rr = md.BuildRamp(400, 600); bool rmd = true; for (int i = 1; i < 256; i++) if (rr[i] < rr[i - 1]) rmd = false; Check(rmd, "DTM ramp is monotone");
+                dd["DtmCeiling"] = 0; dd["DtmExpand"] = 1; dd["DtmExpandMax"] = 2; dd["DtmKnee"] = 0.5; dd["DtmHist"] = 0.7; md.DtmSCur = 300; var t5 = md.NitsTable(400, 600); bool m5 = true; for (int i = 1; i < 256; i++) if (t5[i] < t5[i - 1]) m5 = false;
+                Check(m5 && Math.Abs(LutModel.InterpTab(t5, 300) - Math.Min(400 * 1.0, 400) * Dd / 400) < 0.03 * Dd && Math.Abs(LutModel.InterpTab(t5, 100) - 100 * Dd / 400) < 1e-6, "DTM punch: a 300-nit scene is stretched to the 400 nit peak (f(300)=D), levels below the knee only lifted");
+                dd["DtmExpand"] = 0; var rr = md.BuildRamp(400, 600); bool rmd = true; for (int i = 1; i < 256; i++) if (rr[i] < rr[i - 1]) rmd = false; Check(rmd, "DTM ramp is monotone");
             }
 
             // 6. scene-cut detector: gain changes and flashes are not cuts, a new picture is
