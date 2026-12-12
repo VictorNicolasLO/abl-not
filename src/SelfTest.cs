@@ -106,6 +106,37 @@ namespace AblOverlay
                 Check(rmf && rf[255] <= (ushort)Math.Round(LutModel.PqFromNits(300) * 65535.0) + 1, "ABL-free ramp is monotone and tops out at the allowed peak");
             }
 
+            // 5c. ABL-free mode 2 (keep the highlights, darken the rest)
+            {
+                var pk2 = new Dictionary<string, double> { ["AblFree"] = 2 };
+                var mk = new LutModel((n, d) => pk2.TryGetValue(n, out double v) ? v : d);
+                var tab = mk.NitsTableKeep(500, 800); bool mono = true, below = true, hi = true, shadow = true;   // u = 500 -> gamma 2
+                for (int i = 0; i < 256; i++)
+                {
+                    double x = LutModel.PqToNits(i / 255.0);
+                    if (i > 0 && tab[i] < tab[i - 1] - 1e-9) mono = false;
+                    if (tab[i] > x + 1e-6) below = false;
+                    if (x >= 800 && Math.Abs(tab[i] - x) > 1e-6) hi = false;
+                    if (x <= 20 && Math.Abs(tab[i] - x) > 1e-6) shadow = false;
+                }
+                Check(mono && below && hi && shadow, "keep-highlights table: monotone " + mono + ", never brighter than the input " + below + ", highlights untouched " + hi + ", shadows untouched " + shadow);
+                Check(mk.NitsTableKeep(D, 800).Select((v, i) => Math.Abs(v - LutModel.PqToNits(i / 255.0)) < 1e-6).All(b => b), "keep-highlights: u = display peak means no change");
+
+                Window(g, gm, 2, 800, 30);   // 30-nit mids with a small 800-nit highlight: darkening the mids lets the panel show the highlight
+                double u2 = mk.SolveFree(g, gm, 800, out double m2s, out double p2s, out double a1s, out double a2s, out int it2);
+                double gam = D / u2, Fk = mk.KeepF(g, gm, 800, gam, mk.LastKeepCap);
+                Check(gam > 1.01 && gam < 2.0 && mk.LastKeepCap >= 0.95 * 800, "keep-highlights solve darkens the mids and keeps the highlight (gamma " + gam.ToString("0.00") + ", iters " + it2 + ")");
+                Check(Fk >= 800 * 0.95, "keep-highlights solve: the darkened image lets the panel show the top level (F=" + Fk.ToString("0") + ")");
+                Window(g, gm, 2, 800, 2);   // small highlight on black: already allowed
+                double u3 = mk.SolveFree(g, gm, 800, out m2s, out p2s, out a1s, out a2s, out it2);
+                Check(Math.Abs(u3 - D) < 1e-6, "keep-highlights: a frame the panel can already show is not darkened (u=" + u3.ToString("0") + ")");
+                Window(g, gm, 25, 800, 2);   // the load IS the highlight: darkening the rest cannot help, so it must not darken for nothing
+                double u4 = mk.SolveFree(g, gm, 800, out m2s, out p2s, out a1s, out a2s, out it2);
+                Check(D / u4 < 1.05 && mk.LastKeepCap < 800, "keep-highlights: darkening that cannot help is not used, the top is rolled off instead (gamma " + (D / u4).ToString("0.00") + ", cap " + mk.LastKeepCap.ToString("0") + ")");
+                var r2 = mk.BuildRamp(500, 800); bool rm2 = true; for (int i = 1; i < 256; i++) if (r2[i] < r2[i - 1]) rm2 = false;
+                Check(rm2, "keep-highlights ramp is monotone");
+            }
+
             // 6. scene-cut detector: gain changes and flashes are not cuts, a new picture is
             {
                 var det = new SceneCutDetector(); float* a = stackalloc float[4096]; float* b = stackalloc float[4096];

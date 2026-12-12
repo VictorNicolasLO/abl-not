@@ -1,6 +1,9 @@
 # Changelog
 
-## ABL-free mode (experimental, LUT mode only, untested on real hardware)
+## ABL-free mode, now with a second variant (experimental, LUT mode only, untested on real hardware)
+
+**ABL-free is now a 3-way choice** (LUT group): Off / Mute the highlights (the first version, below) / **Keep the highlights, darken the rest**. The new variant leaves the brightest levels of the frame untouched and pulls the levels below them down with a power curve (identity below `AblFreeShadow` nits, then a curve up to the frame's peak), so the average load drops and the panel can hold the highlights. It darkens only as much as needed (smallest gamma, capped by `AblFreeMaxDark`), does nothing when the panel can already show the frame's peak, and when even the strongest darkening cannot reach it, the very top is rolled off to what can be reached. Darkening is instant, release is `AblFreeRelease`. Tested by selftests only.
+
 
 New checkbox **ABL-free (experimental)** in the LUT group of the parameter window (off by default; it replaces the tone curve while on). Instead of lifting the image to make up for what the panel will dim, it **darkens the highlights** so the displayed picture never asks for more than the panel can do at that load, so the panel's ABL should never engage and the brightness stays steady. The idea is to keep as much HDR punch as the panel allows:
 - The allowed peak is solved for the darkened image (darkening lowers the load, which raises the allowed peak), by bisection, so there is no oscillation.

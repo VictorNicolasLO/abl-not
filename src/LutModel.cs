@@ -95,7 +95,8 @@ namespace AblOverlay
         public bool HybridOn { get { return P("HybridOn", 1) > 0.5; } }
         // ABL-free (experimental): instead of lifting the image to make up for what the panel will dim, darken the highlights so the
         // displayed picture never asks for more than the panel can do at that load (the panel's ABL then never engages)
-        public bool AblFreeOn { get { return P("AblFree", 0) > 0.5; } }
+        public int AblFreeMode { get { return (int)Math.Round(P("AblFree", 0)); } }   // 0 off, 1 mute the highlights, 2 keep the highlights and darken the rest
+        public bool AblFreeOn { get { return AblFreeMode > 0; } }
 
         // The shader's tone curves (CurveType): f(x) for input nits x, total gain g = D / curve_like, display peak D. x -> D maps to D for all of them.
         double Core(double x, double g, double D)
@@ -149,7 +150,7 @@ namespace AblOverlay
         // Hybrid (optional): pk = brightest channel of the frame; part of the gain is a linear lift, the curve handles the rest.
         public ushort[] BuildRamp(double curveLike, double pk)
         {
-            double[] f = AblFreeOn ? NitsTableFree(curveLike, pk) : NitsTable(curveLike, pk);
+            double[] f = AblFreeMode == 2 ? NitsTableKeep(curveLike, pk) : AblFreeMode == 1 ? NitsTableFree(curveLike, pk) : NitsTable(curveLike, pk);
             var ramp = new ushort[256];
             for (int i = 0; i < 256; i++)
             {
@@ -222,6 +223,7 @@ namespace AblOverlay
         // without oscillating. Lower bound c0 = allowed peak for the untouched image; upper bound D.
         public unsafe double SolveFree(float* grid, float* gridMax, double pk, out double mean, out double peak, out double f1, out double f2, out int iters)
         {
+            if (AblFreeMode == 2) return SolveKeep(grid, gridMax, pk, out mean, out peak, out f1, out f2, out iters);
             double D = DisplayPeak, thr1 = P("Thr1", 250), thr2 = P("Thr2", 500);
             Stats(grid, null, null, 0, thr1, thr2, out mean, out peak, out f1, out f2);
             double c0 = CurveLike(mean, peak, f1, f2);
@@ -242,6 +244,74 @@ namespace AblOverlay
                 if (hi - lo < 0.004 * lo) break;
             }
             return lo;
+        }
+
+        // ---- ABL-free, mode 2: keep the highlights, darken the rest ----
+        // The opposite of the roll-off: the brightest level of the frame (pk) stays where it is and the levels below it are pulled down with a power
+        // curve anchored at pk, so the picture's load drops, the allowed peak rises and the highlight fits. Deep shadows are left alone (blended in
+        // from AblFreeShadow nits). The scalar the follower tracks is u = D / gamma (u = D means no darkening), so "darken at once" is the same
+        // direction as in the lift mode.
+        double Gamma(double u) { return Math.Min(Math.Max(DisplayPeak / Math.Max(u, 1.0), 1.0), Math.Max(P("AblFreeMaxDark", 2.0), 1.0)); }
+
+        double keepCap = double.PositiveInfinity;   // set by SolveKeep: the highest level it could keep (infinity = the whole frame top level)
+        public double LastKeepCap { get { return keepCap; } }
+
+        public double[] NitsTableKeep(double u, double pk) { return NitsTableKeep(u, pk, keepCap); }
+
+        // cap: when the panel cannot show the top level even with the strongest darkening, the levels above `cap` are rolled off to it
+        // (the same shoulder as mode 1, so mode 2 degrades into mode 1 instead of darkening for nothing)
+        public double[] NitsTableKeep(double u, double pk, double cap)
+        {
+            double gam = Gamma(u), top = Math.Max(pk, 1.0), xs = Math.Max(P("AblFreeShadow", 20.0), 0.0);
+            bool capOn = cap < top * 0.9995; double kk = capOn ? cap * Math.Min(Math.Max(P("AblFreeKnee", 0.8), 0.3), 0.99) : 0, L = capOn ? (cap - kk) * (top - kk) / (top - cap) : 0;
+            var tab = new double[256];
+            for (int i = 0; i < 256; i++)
+            {
+                double x = PqToNits(i / 255.0), f = x;
+                if (gam > 1.0001 && x < top)
+                {
+                    // identity below xs, then a power curve from (xs, xs) to (top, top): continuous, monotone, never above the input
+                    if (x > xs) { double span = Math.Max(top - xs, 1e-6); f = xs + span * Math.Pow((x - xs) / span, gam); }
+                }
+                if (capOn && f > kk) { double t = f - kk; f = Math.Min(kk + t / (1.0 + t / L), cap); }
+                tab[i] = f;
+            }
+            for (int i = 1; i < 256; i++) if (tab[i] < tab[i - 1]) tab[i] = tab[i - 1];
+            return tab;
+        }
+
+        // Allowed peak of the image after the keep-highlights table for gamma g and cap (for the solver and the self test)
+        public unsafe double KeepF(float* grid, float* gridMax, double pk, double gam, double cap)
+        {
+            const int cells = 4096;
+            if (kCell == null || kCell.Length != cells) kCell = new double[cells];
+            for (int i = 0; i < cells; i++) kCell[i] = 255.0 * PqFromNits(Math.Max(gridMax[i], 0.0));
+            double[] tab = NitsTableKeep(DisplayPeak / Math.Max(gam, 1.0), pk, cap);
+            Stats(grid, gridMax, tab, 1.0, P("Thr1", 250), P("Thr2", 500), out double mn, out double pkk, out double a1, out double a2);
+            return CurveLike(mn, pkk, a1, a2);
+        }
+
+        // Smallest darkening (gamma) at which the allowed peak of the darkened image reaches A, the highest level the strongest darkening can
+        // keep (A = the frame's top level pk when that is reachable, else less, and the levels above A are rolled off). F(gamma) never falls as gamma
+        // grows, so bisection is unique and cannot oscillate.
+        public unsafe double SolveKeep(float* grid, float* gridMax, double pk, out double mean, out double peak, out double f1, out double f2, out int iters)
+        {
+            double D = DisplayPeak, thr1 = P("Thr1", 250), thr2 = P("Thr2", 500), T = Math.Min(Math.Max(pk, 1.0), D);
+            Stats(grid, null, null, 0, thr1, thr2, out mean, out peak, out f1, out f2);
+            double c0 = CurveLike(mean, peak, f1, f2); iters = 0; keepCap = double.PositiveInfinity;
+            double gmax = Math.Max(P("AblFreeMaxDark", 2.0), 1.0);
+            if (P("CurveLikeOverride", 0) > 0 || c0 >= T || gmax <= 1.0001) return D;   // the panel can already show the frame's top level: no darkening (u = D)
+            double A = Math.Min(T, KeepF(grid, gridMax, pk, gmax, double.PositiveInfinity));
+            if (A <= c0 + 1.0) { keepCap = c0; return D; }                              // darkening would not help: only the roll-off to the allowed peak
+            keepCap = A >= T - 0.5 ? double.PositiveInfinity : A;
+            double lo = 1.0, hi = gmax; int maxIt = (int)Math.Max(1, Math.Min(16, P("FeedbackIters", 8)));
+            for (int it = 0; it < maxIt; it++)
+            {
+                double g = 0.5 * (lo + hi);
+                if (KeepF(grid, gridMax, pk, g, keepCap) >= A) hi = g; else lo = g;
+                iters = it + 1; if (hi - lo < 0.003) break;
+            }
+            return D / hi;
         }
 
         // ---- ABL feedback solve ----
@@ -370,9 +440,11 @@ namespace AblOverlay
             add("LutMeasHz", "Measurements per second (0 = every frame)", "LUT", "float", 0, 0, 60, null);
             add("LutMaxHz", "Max ramp updates per second", "LUT", "float", 60, 1, 480, null);
             add("LutMinChange", "Skip ramp updates smaller than (nits)", "LUT", "float", 2, 0, 50, null);
-            add("AblFree", "ABL-free (experimental): darken the highlights so the panel never dims, instead of lifting. Overrides the tone curve", "LUT", "bool", 0, 0, 1, null);
+            add("AblFree", "ABL-free (experimental, replaces the lift and the tone curve)", "LUT", "int", 0, 0, 2, new[] { "Off (lift)", "Mute the highlights to what the panel allows", "Keep the highlights, darken the rest" });
+            add("AblFreeMaxDark", "ABL-free (keep highlights): strongest darkening (power, 1 = none)", "LUT", "float", 2, 1.05, 3, null);
+            add("AblFreeShadow", "ABL-free (keep highlights): levels below this are left alone, the curve starts here (nits)", "LUT", "float", 20, 0, 100, null);
             add("AblFreeRelease", "ABL-free: release time, scene gets darker (s per 4x change; darkening is always instant)", "LUT", "float", 1, 0, 5, null);
-            add("AblFreeKnee", "ABL-free: highlights start to be rolled off at this fraction of the allowed peak", "LUT", "float", 0.8, 0.3, 0.99, null);
+            add("AblFreeKnee", "ABL-free (mute): highlights start to be rolled off at this fraction of the allowed peak", "LUT", "float", 0.8, 0.3, 0.99, null);
             return l;
         }
     }
