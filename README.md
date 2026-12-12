@@ -107,6 +107,7 @@ I found no tool that does *ABL-aware dynamic tone mapping* on the PC side. Relat
 * [PumboAutoHDR](https://github.com/Filoppi/PumboAutoHDR) – SDR→HDR ReShade shader
 * [ShaderGlass](https://github.com/mausimus/ShaderGlass) – the overlay-a-shader-on-the-desktop idea this app's capture approach follows
 * [DWM_LUT](https://github.com/ledoge/dwm_lut) – 3D LUTs on the Windows desktop (static, no scene analysis)
+* [QD-OLED-APL-FIXER (ReShade EOTF Boost)](https://github.com/DespairArdor/QD-OLED-APL-FIXER) – a single ReShade shader that imitates MSI's EOTF Boost: it measures the average picture level (a 16×16 grid of the back buffer) and, above a fixed trigger, lifts the mid-tones with a gamma-style curve and a soft knee. Same goal as this project, but a much simpler approach. It has no calibration or panel profile (no nits, no window-size curve), so the boost is a fixed amount you tune by eye, and it works as a ReShade effect only (no desktop/LUT mode or app). It is a good lightweight option if you just want a quick lift in bright scenes. (Based on a read of its README and shader source, not run by me.)
 * MSI's *EOTF Boost* firmware mode – a manufacturer-side approach that raises brightness at the same APL on some MSI QD-OLEDs
 
 ## License
@@ -115,7 +116,7 @@ MIT, see [LICENSE](LICENSE).
 
 ## Using it
 
-See [docs/HOWTO.md](docs/HOWTO.md) and [CHANGELOG.md](CHANGELOG.md).
+**New here? Start with the [usage guide](USERGUIDE.md)** (calibration and shader export, with screenshots). More: [docs/HOWTO.md](docs/HOWTO.md) and [CHANGELOG.md](CHANGELOG.md).
 
 ## Updating
 
