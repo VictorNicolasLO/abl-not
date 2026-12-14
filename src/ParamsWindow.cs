@@ -15,10 +15,23 @@ namespace AblOverlay
         static List<Uni> unis;
         static readonly Dictionary<IntPtr, Uni> sliders = new Dictionary<IntPtr, Uni>(), combos = new Dictionary<IntPtr, Uni>(), checks = new Dictionary<IntPtr, Uni>();
         static readonly Dictionary<IntPtr, IntPtr> labels = new Dictionary<IntPtr, IntPtr>();
+        static readonly Dictionary<IntPtr, IntPtr> sliderEdit = new Dictionary<IntPtr, IntPtr>();           // slider -> its number box (stepped sliders)
+        static readonly Dictionary<IntPtr, KeyValuePair<Uni, IntPtr>> setButtons = new Dictionary<IntPtr, KeyValuePair<Uni, IntPtr>>();   // Set button -> (uniform, number box)
+        static readonly Dictionary<string, IntPtr> sliderByName = new Dictionary<string, IntPtr>();
         static int contentH, pos;
         const int ID_RESET = 9000, RANGE = 10000;
 
-        static double Cur(Uni u) { return cfg.Params.TryGetValue(u.Name, out double v) ? v : u.Def; }
+        static double Cur(Uni u)
+        {
+            double v = cfg.Params.TryGetValue(u.Name, out double sv) ? sv : u.Def;
+            if (u.Name == "TargetPeak" && v <= 0) v = DispPeak();   // shows the monitor's own peak while the scale is off
+            return v;
+        }
+        static double DispPeak() { foreach (var q in unis) if (q.Name == "DisplayPeak") return cfg.Params.TryGetValue("DisplayPeak", out double d) ? d : q.Def; return 1000; }
+        static void Range(Uni u, out double mn, out double mx) { mn = u.HasRange ? u.Min : 0; mx = u.HasRange ? u.Max : Math.Max(1, Math.Abs(u.Def) * 4); if (u.Name == "TargetPeak") mn = 100; }
+        // value for a stepped slider: snapped to the step; the scale parameter is stored as 0 (off) when it equals the display peak
+        static double Snap(Uni u, double v) { Range(u, out double mn, out double mx); if (u.Step > 0) v = Math.Round(v / u.Step) * u.Step; return Math.Max(mn, Math.Min(mx, v)); }
+        static void SetValue(Uni u, double v) { Set(u, (u.Name == "TargetPeak" && Math.Abs(v - DispPeak()) < 0.5) ? 0 : v); }
         static bool Skip(Uni u)
         {
             if (u.Category == "Anti-flicker" || u.Category == "Scene cut") return true;   // replaced by the near-point transitions; still stored and still off by default
@@ -59,7 +72,7 @@ namespace AblOverlay
 
         static void Build()
         {
-            sliders.Clear(); combos.Clear(); checks.Clear(); labels.Clear();
+            sliders.Clear(); combos.Clear(); checks.Clear(); labels.Clear(); sliderEdit.Clear(); setButtons.Clear(); sliderByName.Clear();
             IntPtr hw = Handle; int y = 10;
             Gui.Make(hw, "BUTTON", "Reset all to defaults", 0x10000, 0, 12, y, 170, 28, ID_RESET);
             Gui.Make(hw, "STATIC", "Changes apply live. 0 s = instant response.", 0, 0, 192, y + 6, 330, 20, 0);
@@ -92,14 +105,21 @@ namespace AblOverlay
                     }
                     else
                     {
-                        double mn = u.HasRange ? u.Min : 0, mx = u.HasRange ? u.Max : Math.Max(1, Math.Abs(u.Def) * 4);
+                        Range(u, out double mn, out double mx);
                         bool two = u.Label.Length > 62; IntPtr lb = Gui.Make(hw, "STATIC", "", 0, 0, 20, y, 490, two ? 36 : 18, 0); y += two ? 38 : 20;
-                        IntPtr tb = Gui.Make(hw, "msctls_trackbar32", "", 0x10 | 0x10000, 0, 14, y, 470, 28, 0);
+                        bool stepped = u.Step > 0;
+                        IntPtr tb = Gui.Make(hw, "msctls_trackbar32", "", 0x10 | 0x10000, 0, 14, y, stepped ? 340 : 470, 28, 0);
                         Win.SendMessageW(tb, 0x406, (IntPtr)1, (IntPtr)(RANGE << 16));          // TBM_SETRANGE (0..RANGE)
                         double t = mx > mn ? (cur - mn) / (mx - mn) : 0;
                         Win.SendMessageW(tb, 0x405, (IntPtr)1, (IntPtr)(int)Math.Round(Math.Max(0, Math.Min(1, t)) * RANGE));
                         Win.SendMessageW(tb, 0x415, IntPtr.Zero, (IntPtr)(RANGE / 20));        // page size
-                        sliders[tb] = u; labels[tb] = lb;
+                        sliders[tb] = u; labels[tb] = lb; sliderByName[u.Name] = tb;
+                        if (stepped)
+                        {   // a number box (type a value, then Set or click away) next to the slider
+                            IntPtr eb = Gui.Make(hw, "EDIT", Fmt(cur), 0x10000 | 0x80, 0x200, 360, y + 2, 70, 22, 0);
+                            IntPtr sb = Gui.Make(hw, "BUTTON", "Set", 0x10000, 0, 436, y + 1, 50, 24, 0);
+                            sliderEdit[tb] = eb; setButtons[sb] = new KeyValuePair<Uni, IntPtr>(u, eb);
+                        }
                         Win.SetWindowTextW(lb, u.Label + ":  " + Fmt(cur));
                         y += 32;
                     }
@@ -115,8 +135,9 @@ namespace AblOverlay
         static double SliderValue(IntPtr tb, Uni u)
         {
             int p = (int)Win.SendMessageW(tb, 0x400, IntPtr.Zero, IntPtr.Zero);
-            double mn = u.HasRange ? u.Min : 0, mx = u.HasRange ? u.Max : Math.Max(1, Math.Abs(u.Def) * 4);
+            Range(u, out double mn, out double mx);
             double v = mn + (double)p / RANGE * (mx - mn);
+            if (u.Step > 0) return Snap(u, v);
             return u.Type == "int" ? Math.Round(v) : v;
         }
 
@@ -149,14 +170,31 @@ namespace AblOverlay
                     case 0x114:   // WM_HSCROLL from a trackbar
                         if (sliders.TryGetValue(l, out Uni su))
                         {
-                            double v = SliderValue(l, su); Set(su, v);
+                            double v = SliderValue(l, su); SetValue(su, v);
                             Win.SetWindowTextW(labels[l], su.Label + ":  " + Fmt(v));
+                            if (sliderEdit.TryGetValue(l, out IntPtr ebx)) Win.SetWindowTextW(ebx, Fmt(v));
                         }
                         return IntPtr.Zero;
                     case 0x111:   // WM_COMMAND
                         {
                             int id = (int)((long)w & 0xFFFF), code = (int)(((long)w >> 16) & 0xFFFF);
                             if (id == ID_RESET && code == 0) { ResetAll(); return IntPtr.Zero; }
+                            if (setButtons.TryGetValue(l, out KeyValuePair<Uni, IntPtr> sbp) && code == 0)
+                            {   // typed value: parse, snap, clamp, apply, and move the slider
+                                char* tbuf = stackalloc char[64]; int tn = Win.GetWindowTextW(sbp.Value, tbuf, 64);
+                                if (double.TryParse(new string(tbuf, 0, tn).Trim().Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out double tv))
+                                {
+                                    Uni tu = sbp.Key; Range(tu, out double mn2, out double mx2); tv = Math.Max(mn2, Math.Min(mx2, tv));   // typed values are not forced onto the 50 nit grid
+                                    SetValue(tu, tv);
+                                    if (sliderByName.TryGetValue(tu.Name, out IntPtr stb))
+                                    {
+                                        Win.SendMessageW(stb, 0x405, (IntPtr)1, (IntPtr)(int)Math.Round(Math.Max(0, Math.Min(1, (tv - mn2) / (mx2 - mn2))) * RANGE));
+                                        Win.SetWindowTextW(labels[stb], tu.Label + ":  " + Fmt(tv));
+                                    }
+                                    Win.SetWindowTextW(sbp.Value, Fmt(tv));
+                                }
+                                return IntPtr.Zero;
+                            }
                             if (combos.TryGetValue(l, out Uni cu) && code == 1)
                                 Set(cu, (int)Win.SendMessageW(l, 0x147, IntPtr.Zero, IntPtr.Zero));
                             else if (checks.TryGetValue(l, out Uni ku) && code == 0)

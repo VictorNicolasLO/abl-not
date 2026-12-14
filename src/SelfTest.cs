@@ -72,6 +72,20 @@ namespace AblOverlay
             var r = model.BuildRamp(400, 600); bool rm = true; for (int i = 1; i < 256; i++) if (r[i] < r[i - 1]) rm = false;
             Check(rm, "ramp monotone");
 
+            // 5b. tone mapping scale (transposition)
+            {
+                var ds = new Dictionary<string, double>(); var ms = new LutModel((n, dv) => ds.TryGetValue(n, out double v) ? v : dv);
+                double Ds = ms.DisplayPeak; ds["TargetPeak"] = 0; var r0 = ms.BuildRamp(Ds, 500);
+                ds["TargetPeak"] = Ds; var r1 = ms.BuildRamp(Ds, 500); bool same = true; for (int i = 0; i < 256; i++) if (r0[i] != r1[i]) same = false;
+                Check(Math.Abs(ms.ToneScale - 1) < 1e-12 && same, "scale: off and target = display peak give the same ramp");
+                ds["TargetPeak"] = 2 * Ds; var r2 = ms.BuildRamp(Ds, 500); bool half = Math.Abs(ms.ToneScale - 0.5) < 1e-12, mo = true, ok = true;
+                for (int i = 1; i < 256; i++) if (r2[i] < r2[i - 1]) mo = false;
+                for (int i = 0; i < 256; i += 15) { double x = LutModel.PqToNits(i / 255.0), y = LutModel.PqToNits(r2[i] / 65535.0); if (x > 5 && x < 4000 && Math.Abs(y - x * 0.5) > 0.02 * x * 0.5 + 0.5) ok = false; }
+                Check(half && mo && ok, "scale: target 2x the display peak halves the output nits (linear, within the table interpolation)");
+                ds["TargetPeak"] = 0.5 * Ds; var r3 = ms.BuildRamp(Ds, 500); bool dbl = true; for (int i = 0; i < 256; i += 15) { double x = LutModel.PqToNits(i / 255.0), y = LutModel.PqToNits(r3[i] / 65535.0); if (x > 5 && x < 0.45 * Ds && Math.Abs(y - x * 2) > 0.02 * x * 2 + 0.5) dbl = false; }
+                Check(dbl, "scale: target half the display peak doubles the output nits");
+            }
+
             // 6. scene-cut detector: gain changes and flashes are not cuts, a new picture is
             {
                 var det = new SceneCutDetector(); float* a = stackalloc float[4096]; float* b = stackalloc float[4096];

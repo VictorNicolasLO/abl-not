@@ -144,9 +144,17 @@ namespace AblOverlay
 
         // ColorControl curve for the gamma ramp (ramp acts on the PQ-encoded signal).
         // Hybrid (optional): pk = brightest channel of the frame; part of the gain is a linear lift, the curve handles the rest.
+        // Tone mapping scale: linear gain in nits, display peak / TargetPeak (0 = off), applied before the ABL stage
+        public double ToneScale { get { double t = P("TargetPeak", 0); return t > 1.0 ? DisplayPeak / t : 1.0; } }
+        public static double InterpTab(double[] tab, double nits)
+        {
+            double q = Math.Min(Math.Max(PqFromNits(Math.Max(nits, 0)), 0), 1) * 255.0; int i = (int)q; if (i >= 255) return tab[255];
+            return tab[i] + (tab[i + 1] - tab[i]) * (q - i);
+        }
         public ushort[] BuildRamp(double curveLike, double pk)
         {
             double[] f = NitsTable(curveLike, pk);
+            double sc = ToneScale; if (Math.Abs(sc - 1.0) > 1e-6) { var f2 = new double[256]; for (int i = 0; i < 256; i++) f2[i] = InterpTab(f, PqToNits(i / 255.0) * sc); f = f2; }
             var ramp = new ushort[256];
             for (int i = 0; i < 256; i++)
             {
@@ -270,6 +278,7 @@ namespace AblOverlay
                 l.Add(new Uni { Name = n, Label = label, Category = cat, Type = type, Def = def, Min = mn, Max = mx, HasRange = true, Items = items, UiType = "slider" });
             add("ProfileSet", "ABL profile", "Curve", "int", 0, 0, 1, new[] { "8-point (1/2/5/10/25/50/75/100 %)", "Classic 5-point (2/10/25/50/100 %)" });
             add("DisplayPeak", "Display peak (nits)", "Monitor", "float", 1000, 400, 4000, null);
+            add("TargetPeak", "Tone mapping scale: content peak (nits, 0 = same as the display peak)", "Monitor", "float", 0, 0, 10000, null); l[l.Count - 1].Step = 50;
             add("Strength", "ABL aggressiveness", "Curve", "float", 1, 0.5, 2, null);
             add("CompStrength", "Compensation strength", "Curve", "float", 1, 0, 1, null);
             add("CurveType", "Tone curve", "Tone curve", "int", 1, 0, 6, new[] { "0 ColorControl (default)", "1 Soft clip", "2 BT.2390 EETF", "3 Adaptive gain", "4 PQ exposure", "5 Log power", "6 Filmic (Hable)" });

@@ -119,7 +119,7 @@ float2 main(float4 pos : SV_Position) : SV_Target
                 int head = 0, tail = 0, count = 0;
                 bool haveSmooth = false; double sMean = 0, sPeak = 0, sF1 = 0, sF2 = 0, lastT = 0, rMean = 0, rPeak = 0, rF1 = 0, rF2 = 0, sPkc = 0, rPkc = 0, lastPkc = -1, fT = -1, fPk = -1, flkPivot = 0, flkDir = 0, flkScore = 0; bool flkDamped = false;
                 var cutDet = new SceneCutDetector(); var follower = new AblFollower((n, d) => lutP.TryGetValue(n, out double fv) ? fv : d); double cutBoostUntil = -1; bool cutNow = false; double lastMeasT = -1e9, solvedC = -1, dMean = 0, dPeak = 0, dF1 = 0, dF2 = 0; int dIters = 0; double target = model.DisplayPeak, lastApplied = -1, lastSetT = -1e9, lastCheckT = 0, fpsT = 0; int measures = 0, updates = 0; bool warned = false;
-                string result = "stop";
+                string result = "stop"; double lastTsc = 1.0;
 
                 ushort[] lastRamp = null; string runStatus = "Running - LUT mode (gamma ramp) on " + dname + " (" + W + "x" + H + ")", pausedStatus = "Paused (overlay off) - LUT mode on " + dname;
                 while (!Quit)
@@ -180,6 +180,9 @@ float2 main(float4 pos : SV_Position) : SV_Target
                             for (int y = 0; y < 64; y++) { float* row = (float*)((byte*)m.Data + (long)y * m.RowPitch); for (int x = 0; x < 64; x++) { grid[y * 64 + x] = row[x * 2]; gridMax[y * 64 + x] = row[x * 2 + 1]; } }
                             ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, uint, void>)Com.S(ctx, 15))(ctx, stg[tail], 0);      // Unmap
                             fresh = true;
+                            double tsc = model.ToneScale;   // tone mapping scale: the measured image is scaled first, so the ABL stage sees the scaled image
+                            if (Math.Abs(tsc - 1.0) > 1e-6) for (int i = 0; i < 4096; i++) { grid[i] = (float)(grid[i] * tsc); gridMax[i] = (float)(gridMax[i] * tsc); }
+                            if (Math.Abs(tsc - lastTsc) > 1e-9) { lastTsc = tsc; lastApplied = -1; }   // new scale: rebuild the ramp even if the allowed peak did not move
                         }
                         tail = (tail + 1) % N; count--;
                     }

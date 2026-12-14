@@ -11,7 +11,7 @@ namespace AblOverlay
     class Uni
     {
         public string Name, Type, Label, Category = "", UiType = "";
-        public double Def, Min, Max = 1; public int Slot; public char Comp; public string[] Items;
+        public double Def, Min, Max = 1, Step; public int Slot; public char Comp; public string[] Items;
         public bool HasRange;
     }
     class Tex { public string Name; public int W, H, Mips = 1; public uint Fmt = 10; public int Reg; public IntPtr Res, Srv, Rtv; }
@@ -38,6 +38,7 @@ namespace AblOverlay
             double mn, mx;
             bool h1 = AnnNum(a, "ui_min", out mn), h2 = AnnNum(a, "ui_max", out mx);
             if (h1 && h2) { u.Min = mn; u.Max = mx; u.HasRange = true; }
+            double st; if (AnnNum(a, "ui_step", out st)) u.Step = st;
             string items = Ann(a, "ui_items");
             if (items != null)
             {
