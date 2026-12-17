@@ -1,3 +1,8 @@
+## 0.2.0-beta.4
+
+- **High process priority and High GPU priority are now off by default** (Options). They can cause stutter in some games; turn them on if you want them. A config you already saved keeps its own setting.
+- New experimental **Tone mapping scale** (below).
+
 ## Tone mapping scale (experimental, untested on real hardware)
 
 New **Tone mapping scale: content peak (nits)** setting in the Monitor group, in the LUT mode and in all the shaders (overlay and exported). Slider in 50 nit steps plus a number box (type a value, then Set); it shows your display peak while it is off (stored as 0). It scales the whole image linearly in nits, by display peak / this value, **before** the ABL stage (the LUT measurement and the shaders' measurement both see the scaled image). Example: a 1000 nit monitor with 2000 selected divides everything by 2, so content graded for 2000 nits fits; 500 selected doubles it (levels above 500 reach the monitor's own clip). It is a pure gain on R, G and B, so hue is not shifted. The shader change is in `ToNits` of the 12 shaders and has no HLSL compile check; the LUT part is covered by selftests.

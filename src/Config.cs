@@ -23,11 +23,11 @@ namespace AblOverlay
         public int CaptureTimeoutMs { get; set; } = 8;
         public int MaxFps { get; set; } = 0;                     // 0 = follow the desktop / game
         public bool IdleWhenSdr { get; set; } = true;            // wait while HDR is off for the display
-        public bool HighPriority { get; set; } = true;
+        public bool HighPriority { get; set; } = false;
         public int MeasureEveryNFrames { get; set; } = 1;
         public bool ExcludeFromCapture { get; set; } = true;
         public bool UseWaitable { get; set; } = false;
-        public bool GpuPriority { get; set; } = true;
+        public bool GpuPriority { get; set; } = false;
 
         // --- ABL profile points (experimental): "" = each shader's own built-in profile, otherwise the window sizes (% of the screen) used by the shaders, LUT mode and the measurement ---
         public string ProfileWindows { get; set; } = "";
